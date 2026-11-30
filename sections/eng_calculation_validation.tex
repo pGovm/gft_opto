@@ -213,7 +213,9 @@ The example illustrates three points that apply to every study:
 \begin{itemize}
   \item \textbf{Currents are entered, not derived.} The tool adds up the currents it
         is given. Reports state a nominal \SI{125}{V} DC system, but the voltage does
-        not scale the currents, so enter currents for the DC voltage you intend.
+        not scale the currents, so enter currents for the DC voltage you intend. Each
+        entered current must be between 0 and \SI{1000}{A}; a larger value is treated
+        as a mistake and left out, and the study stays incomplete.
   \item \textbf{Momentary current only.} The tool does not model duration, battery
         discharge or capacity in ampere-hours.
   \item \textbf{The engineer defines the sequence.} A stage occurs only if loads are

@@ -45,6 +45,12 @@ unsaved, the window title shows an asterisk.
 drawn at true scale to match the grid, so a standard $48 \times 36$ inch sheet fills
 the workspace. \menu{View > Show PDF} hides or shows it.
 
+If the PDF has more than one page, the tool says that only the first page is used. A
+very large sheet is shown at a lower resolution, so that it does not use too much
+memory; it still appears at true scale. If a PDF cannot be used, for example because
+it is damaged or password-protected, a message explains why and the drawing is
+unchanged.
+
 The layout stores the PDF's file path, not a copy of the PDF, so keep the PDF with the
 project. If the PDF has moved or cannot be read when you open the layout, the tool
 asks you to find it. Choose \ui{Cancel} to open the drawing without its background.
@@ -59,10 +65,11 @@ current drawing unchanged.
 
 \subsubsection{Exporting}
 
-\menu{File > Export Results} offers two PDFs, described in Section~\ref{sec:reports}:
+\menu{File > Export Results} offers three PDFs, described in Section~\ref{sec:reports}:
 \begin{itemize}
-  \item \ui{Save Calculation PDF}, the study results; and
-  \item \ui{Netlist PDF}, the component and connection list.
+  \item \ui{Save Calculation PDF}, the study results;
+  \item \ui{Save Annotated One-Line PDF}, the drawing with its zone outlines; and
+  \item \ui{Save Netlist PDF}, the component and connection list.
 \end{itemize}
 \ui{Export Results} is available once an evaluation has been run. If you have changed
 the drawing since then, run the evaluation again before exporting.
@@ -134,7 +141,10 @@ half an inch apart.
 
 
 Each placed copy gets its own ID, which is shown beside the symbol and used in the
-results and reports. You can change it in the properties panel.
+results and reports. You can change it in the properties panel. Every ID must be
+unique so that the results can tell the components apart. IDs that differ only in
+capitals or spaces, such as \emph{CB-1} and \emph{cb-1}, count as the same. Grounds
+and junctions are the exception: their IDs are not shown, so they may repeat.
 
 \subsubsection{Connecting equipment}\label{sec:connecting}
 
@@ -199,14 +209,31 @@ drawing to pan.
 \subsection{Equipment Properties}\label{sec:properties}
 
 Selecting one component shows its data in the \ui{Selected Element Properties} panel
-(Figure~\ref{fig:properties}). The fields depend on the component type:
+(Figure~\ref{fig:properties}). The fields depend on the component type, and the
+current fields are the same ones Create Component offers
+(Table~\ref{tab:createfields}):
 \begin{itemize}
-  \item breakers and custom components show all five currents and the breaker settings;
+  \item breakers show their status, all five currents and the breaker settings;
+  \item custom components show their status and all five currents;
+  \item motor-operated switches show their status and motor currents;
+  \item disconnect switches, CTs and line traps show only their status;
   \item transformers and potential transformers show only their motor currents;
-  \item buses show their voltage, and surge arresters their MCOV.
+  \item buses show their voltage, and surge arresters their MCOV;
+  \item incoming lines, grounds and junctions show only their ID.
 \end{itemize}
 
-\begin{figure}[H]
+Rules for editing:
+\begin{itemize}
+  \item An edit takes effect when you press \keys{Enter} or leave the field. It can be
+        undone.
+  \item A blank current counts as zero. A current must be between 0 and \SI{1000}{A},
+        the limit for one device, and a bus voltage must be positive or blank. An ID
+        already shown on another component is refused. An invalid entry is not
+        applied, and the status bar explains why.
+  \item Edits change only the selected component, not the library entry it came from.
+\end{itemize}
+
+\begin{figure}[tbp]
   \centering
   \begin{subfigure}[t]{0.48\textwidth}\centering
     \includegraphics[width=\textwidth]{images/properties_breaker.png}
@@ -219,16 +246,6 @@ Selecting one component shows its data in the \ui{Selected Element Properties} p
   \caption{The properties panel for different equipment}
   \label{fig:properties}
 \end{figure}
-
-Rules for editing:
-\begin{itemize}
-  \item An edit takes effect when you press \keys{Enter} or leave the field. It can be
-        undone.
-  \item A blank current counts as zero. Currents must be zero or positive, and a bus
-        voltage must be positive or blank. An invalid entry is not applied, and the
-        status bar explains why.
-  \item Edits change only the selected component, not the library entry it came from.
-\end{itemize}
 
 \paragraph{Status.} Switching devices have a status, which affects zone detection
 (Table~\ref{tab:status}).
@@ -279,7 +296,8 @@ defaults are correct.
 
 \menu{Analysis > Validate} checks the wiring and lists any problems in a message
 window, and the status bar shows the counts, for example
-\emph{Circuit check: 1 open, 0 short}. It does not change the drawing.
+\emph{Circuit check: 1 open, 0 short}, followed by the number of repeated IDs if there
+are any. It does not change the drawing.
 
 \begin{table}[H]
   \centering
@@ -296,6 +314,7 @@ window, and the status bar shows the counts, for example
     \emph{Name: A and B are on the same node} & Both sides of a two-terminal device, such as a breaker or transformer, are connected together, so the device is bypassed. \\
     \emph{Bus is tied directly to Ground} & A ground is wired straight to a bus. \\
     \emph{No components on the canvas.} & The drawing is empty. \\
+    \emph{ID is shown on N components} & Listed under \emph{Repeated IDs}: more than one component shows the same ID. Give each its own ID in the properties panel. \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -445,7 +464,8 @@ Verification lapses when things change:
 
 \menu{Analysis > Run Evaluation} calculates every zone and shows the results in
 \ui{Analysis Output} on the right. The status bar shows how long it took, usually
-well under a tenth of a second. Any later change to the drawing clears the results.
+well under a tenth of a second. Any later change to the drawing or the zones clears
+the results. Renaming the project does not; the results take the new name.
 
 \subsubsection{Zone outlines and the zone selector}
 
@@ -474,8 +494,8 @@ The output lists each zone with:
         \emph{CB-LV - Trip Coil 1: 12 A $\times$ 1 = 12 A (DC 1)};
   \item any review warnings.
 \end{itemize}
-It ends with each DC supply's peak current and the zone and stage it comes from.
-\menu{Analysis > Expand Analysis} opens the output in a larger, resizable window.
+It ends with each DC supply's peak current and the zone and stage it comes from. To
+see the output in a larger, resizable window, use \menu{Analysis > Expand Analysis}.
 
 \subsubsection{Complete and provisional results}
 
@@ -487,6 +507,9 @@ example, it has:
 \begin{itemize}
   \item a zone that is not verified, or was verified before the drawing changed;
   \item a missing or zero current for an assigned load, or a missing DC supply;
+  \item a current above \SI{1000}{A}, the limit for one device, which usually means a
+        typing or units mistake (the current is left out of the totals);
+  \item two components showing the same ID;
   \item a boundary CT that is missing, not a CT, or not connected to the zone;
   \item a bus or transformer not covered by any zone;
   \item the same coil assigned to different DC supplies in different zones;
@@ -501,7 +524,6 @@ example, it has:
 writes the study report (Figure~\ref{fig:calcpdf}):
 \begin{itemize}
   \item the study status, system name and DC voltage;
-  \item the annotated one-line, showing the zone outlines as evaluated;
   \item each DC supply's peak, with its zone and stage;
   \item a zone summary of the stage totals;
   \item the review issues;
@@ -510,27 +532,34 @@ writes the study report (Figure~\ref{fig:calcpdf}):
 An incomplete study can still be exported, but it is marked
 \textbf{INCOMPLETE --- provisional study}, and its totals are labeled provisional.
 
-\begin{figure}[H]
+\begin{figure}[tbp]
   \centering
   \begin{subfigure}[t]{0.48\textwidth}\centering
-    \fbox{\includegraphics[width=0.97\textwidth]{images/calc_pdf_p1.png}}\caption{Page 1}\end{subfigure}\hfill
+    \fbox{\includegraphics[width=0.97\textwidth]{images/calc_pdf_p1.png}}\caption{Calculation PDF}\label{fig:calcpdf}\end{subfigure}\hfill
   \begin{subfigure}[t]{0.48\textwidth}\centering
-    \fbox{\includegraphics[width=0.97\textwidth]{images/calc_pdf_p2.png}}\caption{Page 2}\end{subfigure}
-  \caption{Calculation PDF for the two-zone demonstration}
-  \label{fig:calcpdf}
+    \fbox{\includegraphics[width=0.97\textwidth]{images/netlist_pdf_p1.png}}\caption{Netlist PDF}\label{fig:netlistpdf}\end{subfigure}
+  \caption{First pages of the calculation and netlist PDFs for the two-zone demonstration}
+  \label{fig:reportpdfs}
 \end{figure}
 
-\paragraph{Netlist PDF.} \menu{File > Export Results > Netlist PDF} lists every
+\paragraph{Annotated One-Line PDF.} \menu{File > Export Results > Save Annotated
+One-Line PDF} saves the drawing with its zone outlines as evaluated, on a single page
+turned and scaled to fit the drawing (Figure~\ref{fig:annotatedpdf}). The PDF
+background, if there is one, is included. Equipment IDs are drawn as shapes rather
+than text, so the PDF looks the same on every computer.
+
+\begin{figure}[tbp]
+  \centering
+  \fbox{\includegraphics[width=0.62\textwidth]{images/annotated_pdf.png}}
+  \caption{Annotated one-line PDF for the two-zone demonstration}
+  \label{fig:annotatedpdf}
+\end{figure}
+
+\paragraph{Netlist PDF.} \menu{File > Export Results > Save Netlist PDF} lists every
 component, with its ID, name, type, properties and terminals, followed by every
 connection (Figure~\ref{fig:netlistpdf}). It is an inventory of the drawing for
 checking against the original one-line.
 
-\begin{figure}[H]
-  \centering
-  \fbox{\includegraphics[width=0.46\textwidth]{images/netlist_pdf_p1.png}}
-  \caption{First page of the netlist PDF for the two-zone demonstration}
-  \label{fig:netlistpdf}
-\end{figure}
 
 % =====================================================================
 \subsection{Provided One-Line Layouts}\label{sec:providedlayouts}

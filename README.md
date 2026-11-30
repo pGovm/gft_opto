@@ -2,7 +2,7 @@
 
 This branch holds only the project report. The application's code, installers
 and tests are on the `main` branch, and the released version is tagged
-`v1.0.0`.
+`v1.1.0`.
 
 Do not merge this branch into `main`: it has none of the code, so a merge would
 delete files there. To move the report to `main`, copy the files instead.

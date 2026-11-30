@@ -16,7 +16,8 @@ drawing itself, so they always match it.
     Show the first page of the original one-line PDF under the drawing, at true scale,
     and trace the station over it.
   \item[Validation]
-    \ui{Validate} finds unconnected terminals, dangling wires and wiring shorts.
+    \ui{Validate} finds unconnected terminals, dangling wires, wiring shorts and IDs
+    used by more than one component.
   \item[Protection zones]
     The tool proposes bus, transformer and line zones from the wiring and the CTs. You
     review each zone in the \ui{Configure Zones} dialog, assign the equipment that
@@ -25,15 +26,15 @@ drawing itself, so they always match it.
     For each zone and stage, the tool adds up the currents that flow together on each
     DC supply. Each supply's largest total, across all verified zones, is its peak.
   \item[Reports and files]
-    Save studies as layout files. Export a calculation report with the annotated
-    one-line, and a netlist report listing every component and connection.
+    Save studies as layout files. Export a calculation report, the one-line annotated
+    with its zones, and a netlist report listing every component and connection.
 \end{description}
 
 \subsection{Typical Workflow}
 
 Figure~\ref{fig:workflow} shows the steps of a study. Steps~5 to~8 repeat whenever the
-drawing or the zones change. Any edit clears the previous results, so an exported
-report always matches the current drawing.
+drawing or the zones change. Any change to the drawing or the zones clears the
+previous results, so an exported report always matches the current drawing.
 
 \begin{figure}[H]
   \centering
@@ -51,7 +52,7 @@ report always matches the current drawing.
     \node[wstep, left=of s5] (s6) {\textbf{6. Run Evaluation}\\Zones proposed};
     \node[wstep, below=of s6] (s7) {\textbf{7. Configure}\\\textbf{Zones}\\Assign loads, verify};
     \node[wstep, right=of s7] (s8) {\textbf{8. Review results}\\Zone outlines and totals};
-    \node[wstep, right=of s8] (s9) {\textbf{9. Export}\\Calculation PDF and layout};
+    \node[wstep, right=of s8] (s9) {\textbf{9. Export}\\Reports and layout};
     \draw[arr] (s1) -- (s2);
     \draw[arr] (s2) -- (s3);
     \draw[arr] (s3) -- (s4);
@@ -143,7 +144,7 @@ to show a whole tab, its commands scroll sideways.
     \textbf{Tab} & \textbf{Commands} \\
     \midrule
     File & New, Open, Save, Save As, Import PDF, Import Netlist, Export Results
-           (calculation PDF or netlist PDF) \\
+           (calculation, annotated one-line or netlist PDF) \\
     Edit & Undo, Redo, Copy, Paste, Delete, Rotate 90°, Create Component \\
     View & Show Grid, Show PDF, Show Circuit, Show Zones, Snap to Grid, grid opacity,
            Align to Grid \\
@@ -228,14 +229,15 @@ opening a window.
     \texttt{protection\_zones} & Splits the drawing into regions bounded by CTs, following the wiring and taking open switches into account. \\
     \texttt{protection\_study} & Proposes zones, checks zone settings, calculates each zone's stages and supplies, and decides whether the study is complete. \\
     \texttt{breaker\_settings} & Works out each breaker coil's multiplier and DC supply from the breaker settings. \\
-    \texttt{momentary\_calc2} & Adds up simultaneous currents. \\
+    \texttt{momentary\_calc2} & Adds up simultaneous currents, and runs the command-line calculator (Appendix~\ref{app:cli}). \\
     \texttt{netlist\_manager} & Builds and reads netlists (lists of components and connections). \\
     \texttt{substation\_gui} & The main window, the properties panel and the ribbon commands. \\
     \texttt{workspace}, \texttt{symbols}, \texttt{routing} & The drawing canvas, the equipment symbols and the right-angle wire routing. \\
     \texttt{commands} & Undo and redo for every edit. \\
     \texttt{zone\_dialog}, \texttt{operating\_loads} & The Configure Zones dialog and its operating-load rows. \\
     \texttt{project\_files}, \texttt{layout\_io} & Opening, saving and importing layouts and netlists. \\
-    \texttt{pdf\_export} & The calculation and netlist PDF reports. \\
+    \texttt{pdf\_background} & Reading the background PDF, at a resolution that keeps large sheets within memory. \\
+    \texttt{pdf\_export} & The calculation, annotated one-line and netlist PDF reports. \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -255,10 +257,13 @@ Table~\ref{tab:files} lists the files the tool reads and writes.
     Layout (\texttt{.json}) & Save, Save As & The whole study: the equipment and its data, the drawing, the Equipment Library, the zones, and the path of the background PDF. \\
     One-line PDF & The utility & The original drawing, used as a background. The layout stores its path, not the PDF itself. \\
     Netlist (\texttt{.json}) & Another tool or script & Components and connections only. Importing one replaces the current drawing. \\
-    Calculation PDF & Export Results & Supply peaks, a zone summary, review issues, the annotated one-line and the full results. \\
+    Calculation PDF & Export Results & Supply peaks, a zone summary, review issues and the full results. \\
+    Annotated one-line PDF & Export Results & The drawing with its zone outlines, on one page. \\
     Netlist PDF & Export Results & Every component, with its properties and connections. \\
+    Results (\texttt{.json}, \texttt{.csv}) & Command-line calculator & Each zone's stage and supply currents (Appendix~\ref{app:cli}). \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-Appendix~\ref{app:formats} describes the two JSON formats in detail.
+Appendix~\ref{app:formats} describes the two JSON formats in detail, and the
+command-line calculator.

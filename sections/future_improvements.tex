@@ -2,7 +2,7 @@
 
 \begin{table}[H]
   \centering
-  \caption{Known limitations of release 1.0.0}
+  \caption{Known limitations of release 1.1.0}
   \label{tab:limitations}
   \begin{tabularx}{\textwidth}{l L}
     \toprule
@@ -11,7 +11,8 @@
     Scope & Momentary current only. There is no duty-cycle or ampere-hour battery sizing. \\
     Protection logic & Zones are proposed from the drawing's topology. The engineer enters and verifies relay assignments, trip logic and operating sequences; they are not read from relay settings. \\
     Voltage & Currents are not adjusted for DC voltage. Reports state a nominal \SI{125}{V} system. \\
-    PDF background & Only the first page of a PDF is used. The background is an image, so symbols are not recognized from it. \\
+    PDF background & Only the first page of a PDF is used. Very large sheets are shown at a reduced resolution. The background is an image, so symbols are not recognized from it. \\
+    Current limit & Each entered current is limited to \SI{1000}{A}, which covers substation coils and motors. A larger value is treated as a mistake. \\
     Maintenance status & For reference only; a device in maintenance is treated as closed for zone detection. \\
     Portable package & Windows x64 only. It is not code-signed, so organizations may need to approve it. \\
     Testing & Mouse interaction on the drawing is tested by hand, not by automated tests. \\
@@ -31,8 +32,8 @@ Other possible improvements:
 
 \begin{itemize}
   \item \textbf{Battery sizing.} Extend the momentary results into a duty-cycle
-        analysis following IEEE Std~485~\cite{ieee485}, using each supply's continuous,
-        momentary and random loads.
+        analysis that uses each supply's continuous, momentary and random loads, as
+        IEEE Std~485 describes~\cite{ieee485}.
   \item \textbf{Relay and scheme import.} Read trip assignments from relay settings or
         scheme drawings instead of entering them, reducing manual work and errors.
   \item \textbf{Manufacturer data library.} A shared library of breakers and motor

@@ -16,6 +16,7 @@ its top-level fields.
     \texttt{version} & Format version, currently 1. \\
     \texttt{project} & Project name. \\
     \texttt{pdf} & Path of the background PDF, or \texttt{null}. \\
+    \texttt{pdf\_bounds} & Where the background sits on the drawing: $x$, $y$, width and height, in drawing units; \texttt{null} or absent without a background. \\
     \texttt{scene\_rect} & Drawing area: $x$, $y$, width and height, in drawing units (50 per inch). \\
     \texttt{settings} & \texttt{grid\_visible}, \texttt{grid\_opacity}, \texttt{snap}, \texttt{pdf\_visible}. \\
     \texttt{library} & Equipment Library entries: \texttt{symbol}, \texttt{name} and \texttt{properties}. \\
@@ -25,6 +26,9 @@ its top-level fields.
     \bottomrule
   \end{tabularx}
 \end{table}
+
+Coordinates must be within $\pm$1{,}000{,}000 drawing units (20{,}000 inches); a file
+with larger values is refused.
 
 \paragraph{Component.} One breaker from the two-zone demonstration:
 \begin{lstlisting}
@@ -88,4 +92,27 @@ Figure~\ref{fig:symbols}, using the names \code{breaker}, \code{disconnect},
 \code{incoming_line}, \code{surge_arrester}, \code{line_trap}, \code{ground},
 \code{junction} and \code{custom}.\par} Every
 connection must refer to components and terminals that exist. A file that breaks
-these rules is rejected, with a message explaining why.
+these rules is rejected, with a message explaining why. Netlists written by the tool
+name each component \code{type:id}, as in \code{breaker:breaker_1}; when a netlist is
+imported or evaluated, the tool removes the type prefix to recover the drawing's IDs.
+
+\subsection{Command-Line Calculator}\label{app:cli}
+
+From a source installation (Section~\ref{sec:installation}), a saved layout can be
+evaluated without opening the window, using the same calculation as the tool:
+
+\begin{lstlisting}
+uv run python -m gft_opto.logic.momentary_calc2 study.json
+\end{lstlisting}
+
+This writes \code{study_results.json} and \code{study_results.csv} next to the layout,
+named after it, and prints the path of each file and each supply's peak. The CSV has
+one row per zone, stage and DC supply. As in the tool, a draft study gives provisional
+stage totals and no supply peaks. Two options are available:
+\begin{itemize}
+  \item \texttt{-{}-zones LAYOUT} evaluates a netlist, which has no zones of its own,
+        using the zones saved in a layout;
+  \item \texttt{-{}-output-dir FOLDER} writes the results to another folder.
+\end{itemize}
+Run it with \texttt{-{}-help} for a summary. A missing or invalid file is reported in a
+one-line message.

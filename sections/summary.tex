@@ -19,7 +19,8 @@ device's coil and motor currents. The tool then:
         each stage (primary trip, reclose, motor inrush and so on), and verify it;
   \item adds up the currents that flow at the same time for each zone, stage and DC
         supply, and reports the peak current each supply must deliver;
-  \item exports a PDF calculation report with an annotated one-line diagram.
+  \item exports a PDF calculation report, and the one-line diagram annotated with the
+        zones.
 \end{itemize}
 
 Results stay marked \emph{provisional} until every zone has been verified, so an
@@ -28,6 +29,6 @@ current only; it does not size battery capacity in ampere-hours.
 
 \app{} is written in Python with the Qt user-interface toolkit and is delivered as a
 portable Windows package that needs no installation. Its results matched an
-independent hand calculation exactly on all 13 provided layouts, and 288 automated
+independent hand calculation exactly on all 13 provided layouts, and 372 automated
 tests run on Windows and Linux whenever the code changes. The sponsor reviewed the
 provided layouts and confirmed that they are correct.
