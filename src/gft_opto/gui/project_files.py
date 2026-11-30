@@ -44,7 +44,7 @@ class ProjectFilesMixin:
         pdf_bounds = ([bounds.x(), bounds.y(), bounds.width(), bounds.height()]
                       if bounds is not None else getattr(self, "_pdf_bounds", None))
         return {
-            "version": 1, "project": self.project_box.text().strip() or "Untitled Project",
+            "version": 1, "dc_grouping": "voltage", "project": self.project_box.text().strip() or "Untitled Project",
             "scene_rect": [rect.x(), rect.y(), rect.width(), rect.height()],
             "pdf": self.pdf_path,
             "pdf_bounds": pdf_bounds,

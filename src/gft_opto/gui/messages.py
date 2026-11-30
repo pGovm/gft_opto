@@ -220,3 +220,5 @@ MOMENTARY_CALC2_NO_ZONES_IN_FILE = (
 MOMENTARY_CALC2_ZONES_FILE_INVALID = (
     "{0} must be a saved layout with protection zones, or a JSON list of zones."
 )
+BREAKER_SETTINGS_INVALID_DC_VOLTAGE = "DC supply voltage must be a finite number greater than zero."
+PROTECTION_STUDY_CONFLICTING_DC_VOLTAGES = "DC supply {0} has conflicting breaker voltage settings ({1} V). Use consistent voltages or assign separate DC supply names."

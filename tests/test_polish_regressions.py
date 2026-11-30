@@ -69,7 +69,7 @@ class PolishGui(unittest.TestCase):
         self.dialogs.append(dialog)
         return breaker, dialog
 
-    def test_other_load_has_visible_current_and_no_inherited_supply(self):
+    def test_other_load_has_visible_current_and_editable_voltage(self):
         _, dialog = self.editor()
         dialog.show()
         row = dialog.load_rows[0]
@@ -77,11 +77,13 @@ class PolishGui(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(row.current.isVisible())
         self.assertFalse(row.stage.isVisible())
-        self.assertFalse(row.supply.isVisible())
+        self.assertTrue(row.supply.isVisible())
+        self.assertFalse(row.supply.isReadOnly())
         row.current.setValue(5)
         dialog.capture()
         saved = dialog.zones[0]["actions"][0]
-        self.assertEqual(saved["supply"], "DC 1")
+        self.assertNotIn("supply", saved)
+        self.assertEqual(saved["dc_voltage_v"], 125)
         restored = ZoneDialog(dialog.netlist, json.loads(json.dumps(dialog.zones)))
         self.dialogs.append(restored)
         restored.capture()
@@ -154,7 +156,7 @@ class PolishGui(unittest.TestCase):
             self.window._configure_protection_zones()
         report = self.window._zone_report
         self.assertEqual(report["zones"][0]["scenarios"][0]["peak_current_A"], 15)
-        self.assertEqual(report["zones"][0]["scenarios"][0]["supplies"], {"DC 1": 5, "DC 2": 10})
+        self.assertEqual(report["zones"][0]["scenarios"][0]["supplies"], {"125 V DC": 15})
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "calculation.pdf"
             with patch("gft_opto.gui.substation_gui.QFileDialog.getSaveFileName", return_value=(str(path), "")):
@@ -162,7 +164,7 @@ class PolishGui(unittest.TestCase):
             with pymupdf.open(path) as document:
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
             self.assertIn("Other load", text)
-            self.assertIn("Other load: 5 A × 1 = 5 A (DC 1)", text)
+            self.assertIn("Other load: 5 A × 1 = 5 A (125 V DC)", text)
             self.assertIn("Stage total: 15 A", text)
 
     def test_align_to_grid_is_explicit_and_undo_restores_exact_position(self):

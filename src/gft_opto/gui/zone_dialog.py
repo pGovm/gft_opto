@@ -19,7 +19,7 @@ from gft_opto.logic.protection_study import (
     LOADS, STAGES, kind, propose_zones, validate_zones, topology_signature,
     configuration_signature, analyze_topology, evaluate_zones, is_transfer_bus,
 )
-from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action, SUPPLY_KEYS
+from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action
 from gft_opto.logic.momentary_calc2 import MAX_DEVICE_CURRENT_A
 from gft_opto.gui.theme import SCROLLBAR_STYLE
 from gft_opto.gui.operating_loads import OperatingLoadRow
@@ -48,6 +48,7 @@ class ZoneDialog(QDialog):
         self.setWindowTitle("Protection Zones and Momentary Loads")
         self.resize(1050, 750)
         self.netlist = copy.deepcopy(netlist)
+        self.netlist["dc_grouping"] = "voltage"
         netlist = self.netlist
         validate_zones(zones)
         self.zones = copy.deepcopy(zones)
@@ -63,17 +64,6 @@ class ZoneDialog(QDialog):
         self.active = -1
         self.loading = False
         self.components = {c["id"]: c for c in netlist["components"]}
-        conflicts = set()
-        for ident, component in self.components.items():
-            if kind(component) == "breaker":
-                for supply_key in set(SUPPLY_KEYS.values()):
-                    old_sources = {a["supply"] for z in zones for a in z["actions"]
-                        if a["component"] == ident and SUPPLY_KEYS[a["load"]] == supply_key and a.get("supply")}
-                    if supply_key not in component.get("properties", {}) and len(old_sources) > 1:
-                        conflicts.add(ident)
-        for zone in self.zones:
-            if any(a["component"] in conflicts for a in zone["actions"]):
-                zone["confirmed"] = False
         self.legacy_single_pole = {ident for ident, component in self.components.items()
             if kind(component) == "breaker" and "coil_current_basis" not in component.get("properties", {})
             and any(a["component"] == ident and a.get("units") == 3
@@ -81,25 +71,21 @@ class ZoneDialog(QDialog):
                     for z in zones for a in z["actions"])}
         for component in self.components.values():
             if kind(component) == "breaker":
-                # An unresolved legacy supply is a draft problem, not a new
-                # equipment property. Keep it absent until the user selects it.
+                # Preserve mechanism defaults without introducing legacy supply names.
                 component.setdefault("properties", {}).update({
                     key: value for key, value in breaker_settings(component, self.zones).items()
-                    if value != ""
+                    if value != "" and not key.endswith("_supply")
                 })
         outer = QVBoxLayout(self)
         self.guidance = QLabel(
             "Detected zones are proposals. Confirm CTs used by each protection scheme and its actual trip actions.\n"
             "Rows with the same stage operate simultaneously; different stages are evaluated separately.\n"
-            "Set current basis, mechanisms, pole count and coil DC supplies in the selected breaker's properties.\n"
-            "Choose one-pole or all-pole operation here; supply and multiplier are calculated from the breaker.\n"
+            "Set current basis, mechanisms, pole count and DC voltage in the selected breaker's properties.\n"
+            "Choose one-pole or all-pole operation here; voltage and multiplier come from the breaker.\n"
             "Nearby breakers are suggestions only and are not assigned as operating loads.\n"
             "Detected regions include wire-only and overlapping candidates; selecting one does not confirm operating loads."
         )
         self.guidance.setWordWrap(True)
-        if conflicts:
-            self.guidance.setText(self.guidance.text() + messages.ZONE_DIALOG_LEGACY_SUPPLY_CONFLICTS.format(", ".join(sorted(conflicts)))
-                + messages.ZONE_DIALOG_REVIEW_THESE_BREAKER_S_SUPPLY_SETTINGS_BEFORE_CONFIRMING)
         self._base_guidance = self.guidance.text()
         body = QHBoxLayout()
         outer.addLayout(body, 1)
@@ -179,11 +165,12 @@ class ZoneDialog(QDialog):
         loads_layout.addWidget(QLabel(messages.ZONE_DIALOG_OPERATING_LOADS_USE_A_SEPARATE_STAGE_FOR_RECLOSE_MOTOR))
         self.load_rows = []
         self._load_selection_anchor = None
+        self._load_cell_anchor = None
         self.actions = QTableWidget(0, 6)
         self.actions.setVerticalHeader(_SelectedLoadHeader(self.actions))
-        self.actions.setHorizontalHeaderLabels(["Equipment", "Load", "Stage", "DC supply", "Operation", "Multiplier"])
+        self.actions.setHorizontalHeaderLabels(["Equipment", "Load", "Stage", "DC voltage (V)", "Operation", "Multiplier"])
         self.actions.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.actions.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.actions.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
         # Delete or Backspace removes the selected load rows. Text fields in the
         # table claim these keys first, so typing still edits the text.
         for key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
@@ -435,6 +422,7 @@ class ZoneDialog(QDialog):
     def select_zone(self, index):
         self.capture()
         self._load_selection_anchor = None
+        self._load_cell_anchor = None
         self.active = index
         if index < 0:
             return
@@ -525,7 +513,8 @@ class ZoneDialog(QDialog):
         stage.setEditable(True)
         stage.addItems(STAGES)
         stage.setCurrentText(action["stage"])
-        supply = QLineEdit(action.get("supply", "DC 1"))
+        supply = QLineEdit(f"{action.get('dc_voltage_v', self.netlist.get('voltage_V', 125.0)):g}")
+        supply.setToolTip("Enter the nominal DC voltage. Loads at the same voltage are grouped together.")
         operation = QComboBox()
         for title, value in (("All poles", "all_poles"), ("One pole", "one_pole"), ("Whole device", "device")):
             operation.addItem(title, value)
@@ -556,13 +545,14 @@ class ZoneDialog(QDialog):
         self.load_rows.append(row_model)
         cells = []
         for col, original, alternate in ((1, load, other_amps), (2, stage, QWidget()),
-                                         (3, supply, QWidget()), (4, operation, QWidget()),
+                                         (4, operation, QWidget()),
                                          (5, multiplier, QWidget())):
             cell = QStackedWidget()
             cell.addWidget(original)
             cell.addWidget(alternate)
             self.actions.setCellWidget(row, col, cell)
             cells.append(cell)
+        self.actions.setCellWidget(row, 3, supply)
         def update_row(*_):
             self._update_action_preview(equipment, load, operation, supply, multiplier)
             other = equipment.currentData().startswith("other:")
@@ -586,18 +576,35 @@ class ZoneDialog(QDialog):
                     self._select_load_rows(row, event.modifiers())
                     return True
             index = self.actions.indexAt(watched.mapTo(self.actions.viewport(), QPoint(0, 0)))
-            if index.isValid():
-                flags = QItemSelectionModel.SelectionFlag.NoUpdate
-                if event.type() == QEvent.Type.MouseButtonPress:
-                    if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & (
-                            Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
-                        self._select_load_rows(index.row(), event.modifiers())
-                        return True
-                    self._load_selection_anchor = index.row()
-                    flags = QItemSelectionModel.SelectionFlag.ClearAndSelect
-                self.actions.selectionModel().setCurrentIndex(index, QItemSelectionModel.SelectionFlag.NoUpdate)
-                self.actions.selectionModel().select(index, flags | QItemSelectionModel.SelectionFlag.Rows)
+            if index.isValid() and event.button() == Qt.MouseButton.LeftButton:
+                self._select_load_cells(index, event.modifiers())
+                if event.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+                    return True
+                watched.setFocus(Qt.FocusReason.MouseFocusReason)
         return super().eventFilter(watched, event)
+
+    def _select_load_cells(self, index, modifiers):
+        selection = self.actions.selectionModel().selection()
+        if modifiers & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+            self.actions.setFocus()
+        model = self.actions.selectionModel()
+        model.setCurrentIndex(index, QItemSelectionModel.SelectionFlag.NoUpdate)
+        model.select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        row, column = index.row(), index.column()
+        if modifiers & Qt.KeyboardModifier.ShiftModifier:
+            anchor = self._load_cell_anchor or (row, column)
+            if not modifiers & Qt.KeyboardModifier.ControlModifier:
+                self.actions.clearSelection()
+            self.actions.setRangeSelected(QTableWidgetSelectionRange(
+                min(row, anchor[0]), min(column, anchor[1]),
+                max(row, anchor[0]), max(column, anchor[1])), True)
+        else:
+            flags = (QItemSelectionModel.SelectionFlag.Toggle
+                     if modifiers & Qt.KeyboardModifier.ControlModifier
+                     else QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            model.select(index, flags)
+            self._load_cell_anchor = (row, column)
+            self._load_selection_anchor = row
 
     def _select_load_rows(self, row, modifiers):
         selection = self.actions.selectionModel().selection()
@@ -621,10 +628,16 @@ class ZoneDialog(QDialog):
                      else QItemSelectionModel.SelectionFlag.ClearAndSelect)
             self.actions.selectionModel().select(index, flags | QItemSelectionModel.SelectionFlag.Rows)
             self._load_selection_anchor = row
+            self._load_cell_anchor = (row, 0)
 
     def _update_action_preview(self, equipment, load, operation, supply, multiplier):
         component = self.components.get(equipment.currentData())
         is_breaker = component is not None and kind(component) == "breaker"
+        previous_voltage = supply.property("breakerVoltage")
+        if not is_breaker and previous_voltage is not None:
+            supply.setText(f"{previous_voltage:g}")
+            supply.setProperty("breakerVoltage", None)
+            supply.setToolTip("Enter the nominal DC voltage. Loads at the same voltage are grouped together.")
         supply.setReadOnly(is_breaker)
         motor = load.currentData().startswith("motor_")
         operation.blockSignals(True)
@@ -639,11 +652,15 @@ class ZoneDialog(QDialog):
         operation.blockSignals(False)
         try:
             if is_breaker:
-                supply.setText(breaker_settings(component, self.zones)[SUPPLY_KEYS[load.currentData()]])
+                settings = breaker_settings(component, self.zones)
+                voltage = settings["dc_supply_voltage_v"]
+                supply.setProperty("breakerVoltage", voltage)
+                supply.setText(f"{voltage:g} V")
+                supply.setToolTip(
+                    "Nominal voltage from the selected breaker's properties. "
+                    "Changing voltage does not rescale the entered current.")
                 source, units = resolve_breaker_action(component,
-                    {"load": load.currentData(), "operation": operation.currentData()}, self.zones)
-                supply.setText(source)
-                supply.setToolTip("Set this supply in the selected breaker's properties")
+                    {"load": load.currentData(), "operation": operation.currentData()}, self.zones, by_voltage=True)
             else:
                 if operation.currentData() == "legacy":
                     raise ValueError(messages.ZONE_DIALOG_REVIEW_THE_LEGACY_MULTIPLIER_AND_SELECT_WHOLE_DEVICE)
@@ -658,15 +675,16 @@ class ZoneDialog(QDialog):
         self._confirm_delete_loads(self._selected_load_rows())
 
     def _selected_load_rows(self):
-        return {index.row() for index in self.actions.selectionModel().selectedRows()}
+        return {index.row() for index in self.actions.selectionModel().selectedIndexes()}
 
     def _sync_delete_load_button(self, *_):
         selected = self._selected_load_rows()
+        selected_cells = {(i.row(), i.column()) for i in self.actions.selectedIndexes()}
         count = len(selected)
         self.delete_loads_button.setEnabled(count > 0)
         self.delete_loads_button.setText(f"Delete Selected Loads ({count})" if count else "Delete Selected Loads")
         header = self.actions.verticalHeader()
-        header.selected_rows = selected
+        header.selected_rows = {i.row() for i in self.actions.selectionModel().selectedRows()}
         header.viewport().update()
         for row in range(self.actions.rowCount()):
             for column in range(6):
@@ -674,7 +692,7 @@ class ZoneDialog(QDialog):
                 if cell is None:
                     continue
                 for widget in [cell, *cell.findChildren(QWidget)]:
-                    active = row in selected
+                    active = (row, column) in selected_cells
                     if widget.property("loadSelected") != active:
                         widget.setProperty("loadSelected", active)
                         widget.style().unpolish(widget)
@@ -696,6 +714,7 @@ class ZoneDialog(QDialog):
             self.actions.removeRow(row)
             self.load_rows.pop(row)
         self._load_selection_anchor = None
+        self._load_cell_anchor = None
         self._sync_delete_load_button()
         self.unconfirm()
 

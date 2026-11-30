@@ -687,10 +687,8 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             "mechanism_arrangement": [("Shared mechanism", "shared"), ("Independent per pole", "independent")],
         }
         labels = {"coil_current_basis": "Coil current basis:", "mechanism_arrangement": "Mechanisms:",
-                  "pole_count": "Breaker poles:", "trip_coil_1_supply": "Trip Coil 1 supply:",
-                  "trip_coil_2_supply": "Trip Coil 2 supply:", "close_coil_supply": "Close Coil supply:",
-                  "motor_supply": "Motor supply:"}
-        for row, key in enumerate(SETTING_KEYS, 9):
+                  "pole_count": "Breaker poles:", "dc_supply_voltage_v": "DC supply voltage (V):"}
+        for row, key in enumerate((key for key in SETTING_KEYS if not key.endswith("_supply")), 9):
             label = QLabel(labels[key])
             if key in choices:
                 field = QComboBox()
@@ -712,6 +710,9 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         self.breaker_fields["coil_current_basis"].setToolTip(
             "Applies to trip and close coils. Motor currents are always entered for the whole device."
         )
+        self.breaker_fields["dc_supply_voltage_v"].setToolTip(
+            "Nominal DC voltage for this breaker's coils and motor. Enter currents rated "
+            "for this voltage; changing voltage does not automatically convert currents.")
         # Pack the rows at the top. Without this, spare height is shared between
         # rows, so selections with few fields (transformer, PT, bus) spread out.
         properties_layout.setRowStretch(properties_layout.rowCount(), 1)
@@ -803,6 +804,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
     def _protection_netlist(self):
         netlist = netlist_from_scene(self.workspace_scene,
             system_name=self.project_box.text().strip() or "Untitled Project")
+        netlist["dc_grouping"] = "voltage"
         labels = {item.instance_id: item.visible_id() for item in self.workspace_scene.items()
                   if isinstance(item, OneLineSymbolItem)}
         for component in netlist["components"]:
@@ -810,10 +812,12 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         return netlist
 
     def _build_current_netlist(self):
-        return build_netlist(
+        netlist = build_netlist(
             self.workspace_scene,
             project_name=self.project_box.text().strip() or "Untitled Project",
         )
+        netlist["dc_grouping"] = "voltage"
+        return netlist
 
     def _scene_topology(self):
         """Detect real scene components and conductors; never save live Zone objects."""
@@ -1119,7 +1123,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
                 elif isinstance(field, QSpinBox):
                     field.setValue(settings[key])
                 else:
-                    field.setText(settings[key])
+                    field.setText(f"{settings[key]:g}" if key == "dc_supply_voltage_v" else settings[key])
                 field.blockSignals(False)
         if len(items) != 1:
             self.prop_type.setText("—")
@@ -1218,6 +1222,15 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             return
         field = self.breaker_fields[key]
         value = field.currentData() if isinstance(field, QComboBox) else field.value() if isinstance(field, QSpinBox) else field.text().strip()
+        if key == "dc_supply_voltage_v":
+            try:
+                value = float(value)
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError
+            except (ValueError, TypeError):
+                self.footer_status_label.setText(messages.BREAKER_SETTINGS_INVALID_DC_VOLTAGE)
+                self._on_selection_changed()
+                return
         if value is None or value == "":
             self.footer_status_label.setText("Enter a DC supply name for this breaker load")
             self._on_selection_changed()
@@ -1227,7 +1240,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         # Materialize compatible legacy defaults together, making this equipment
         # authoritative for every zone. One Undo restores the entire edit.
         changes = [(name, val) for name, val in settings.items()
-                   if val != "" and symbol.properties.get(name) != val]
+                   if val != "" and not name.endswith("_supply") and symbol.properties.get(name) != val]
         if changes:
             self.undo_stack.beginMacro(f"Edit {symbol.visible_id()} breaker settings")
             for name, val in changes:

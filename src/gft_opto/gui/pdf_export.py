@@ -18,6 +18,7 @@ PROPERTY_LABELS = {
     "trip_coil_1_a": "Trip Coil 1 (A)", "trip_coil_2_a": "Trip Coil 2 (A)", "close_coil_a": "Close Coil (A)",
     "motor_inrush_a": "Motor Inrush (A)", "motor_run_a": "Motor Run (A)",
     "coil_current_basis": "Coil current basis", "mechanism_arrangement": "Mechanisms", "pole_count": "Poles",
+    "dc_supply_voltage_v": "DC supply voltage (V)",
     "trip_coil_1_supply": "Trip Coil 1 supply", "trip_coil_2_supply": "Trip Coil 2 supply",
     "close_coil_supply": "Close Coil supply", "motor_supply": "Motor supply",
 }
@@ -237,6 +238,18 @@ class PdfExportMixin:
             "<tr><td colspan='3'>Unavailable until zone assignments and currents are complete.</td></tr>"
         )
         evaluation_html = self._evaluation_output_html(result, report)
+        voltage_rows = "".join(
+            f"<tr><td>{escape(str(row['name']))}</td>"
+            f"<td>{row['voltage_V']:g} V DC</td></tr>"
+            if row["voltage_V"] is not None else
+            f"<tr><td>{escape(str(row['name']))}</td><td>Review required</td></tr>"
+            for row in report.get("breaker_dc_voltages", []))
+        voltage_html = (
+            "<h2>Breaker DC Supply Voltages</h2><table class='summary'>"
+            "<tr><th>Breaker</th><th>Nominal DC voltage</th></tr>" + voltage_rows + "</table>"
+            "<p>Currents must be rated for the stated voltage; voltage changes do not rescale currents.</p>"
+            if voltage_rows else
+            f"<p><b>Assumed DC voltage:</b> {escape(str(result.get('voltage_V', 'N/A')))} V</p>")
         html = f"""
         <html>
         <head>
@@ -265,12 +278,13 @@ class PdfExportMixin:
         <body>
           <h1>Calculation Results</h1>
           <p><b>{escape(study_status)}</b></p>
-          <p><b>System:</b> {escape(str(result.get('scenario_name', 'N/A')))}
-            &nbsp; <b>Voltage:</b> {escape(str(result.get('voltage_V', 'N/A')))} V</p>
+          <p><b>System:</b> {escape(str(result.get('scenario_name', 'N/A')))}</p>
+          {voltage_html}
 
-          <h2>Supply Peaks</h2>
+          <h2>{'DC Voltage Group Peaks' if report.get('dc_grouping') == 'voltage' else 'Supply Peaks'}</h2>
+          {'<p>Loads at the same voltage are grouped together, including loads on separate batteries at that voltage.</p>' if report.get('dc_grouping') == 'voltage' else ''}
           <table class="summary">
-            <tr><th>DC supply</th><th>Maximum current</th><th>Zone / stage</th></tr>
+            <tr><th>{'DC voltage group' if report.get('dc_grouping') == 'voltage' else 'DC supply'}</th><th>Maximum current</th><th>Zone / stage</th></tr>
             {supply_peak_html}
           </table>
 
@@ -312,7 +326,9 @@ class PdfExportMixin:
                    messages.SUBSTATION_GUI4_INCOMPLETE_CONFIGURE_REVIEW_FLAGGED_ZONES_PARTIAL_TOTALS_ARE_NOT),
             "Each configured zone is a separate fault event. Same-stage loads are simultaneous; "
             "other stages are separate.",
-            "DC supplies are reported separately. No battery amp-hour calculation.",
+            ("DC voltage groups are reported separately. No battery amp-hour calculation."
+             if report.get("dc_grouping") == "voltage" else
+             "DC supplies are reported separately. No battery amp-hour calculation."),
             "",
         ]
         lines += [escape(messages.SUBSTATION_GUI4_REVIEW_WARNING.format(warning))
@@ -335,7 +351,9 @@ class PdfExportMixin:
                           for load in scenario.get("loads", [])]
                 lines.append(f"    <b>Stage total: {escape(total)} A</b>")
             lines.append("")
-        lines.append("Peak per supply among confirmed, complete configured zones:")
+        lines.append("Peak per DC voltage group among confirmed, complete configured zones:"
+                     if report.get("dc_grouping") == "voltage" else
+                     "Peak per supply among confirmed, complete configured zones:")
         for supply, peak in report.get("supply_peaks", {}).items():
             lines.append(f"  {escape(str(supply))}: {escape(amps(peak.get('peak_current_A', 'N/A')))} A — "
                          f"<b>{escape(str(peak.get('zone', '')))}</b> / {escape(str(peak.get('stage', '')))}")
@@ -395,7 +413,7 @@ class PdfExportMixin:
             property_text = "<br>".join(
                 f"<b>{escape(property_label(key))}:</b> {escape(property_value(key, value))}"
                 for key, value in properties.items()
-                if key != "symbol_type"  # already shown, in full, in the Type column
+                if key != "symbol_type" and not (netlist.get("dc_grouping") == "voltage" and key.endswith("_supply"))
             ) or "None"
             ports = ", ".join(str(port) for port in component.get("ports", []))
             component_rows.append(

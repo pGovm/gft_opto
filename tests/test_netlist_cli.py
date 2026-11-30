@@ -69,7 +69,7 @@ class ExportedNetlistMatchesZonesTests(QuietDialogs):
             try:
                 zones = copy.deepcopy(window.protection_zones)
                 gui = evaluate_zones(window._protection_netlist(), zones)
-                exported = build_netlist(window.workspace_scene, "Export")
+                exported = window._build_current_netlist()
                 api = evaluate_netlist(exported, zones)
                 with self.subTest(layout=path.name):
                     self.assertEqual(json.dumps(api, sort_keys=True), json.dumps(gui, sort_keys=True))

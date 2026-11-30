@@ -2,7 +2,6 @@
 import copy
 from dataclasses import dataclass
 
-from gft_opto.logic.breaker_settings import breaker_settings, SUPPLY_KEYS
 from gft_opto.logic.protection_study import kind
 
 
@@ -26,15 +25,18 @@ class OperatingLoadRow:
             action.update(custom_load={
                 "name": self.saved_action.get("custom_load", {}).get("name") or "Other load",
                 "amps": self.current.value()}, stage="Background load",
-                supply="DC 1", operation="device")
+                operation="device")
         else:
             action.pop("custom_load", None)
-            component = components.get(action["component"])
-            if component is None or kind(component) != "breaker":
-                action["supply"] = self.supply.text().strip()
-            elif action["operation"] != "legacy" and breaker_settings(
-                    component, zones)[SUPPLY_KEYS[action["load"]]]:
-                action.pop("supply", None)
+        action.pop("supply", None)
+        component = components.get(action["component"])
+        if component is None or kind(component) != "breaker":
+            try:
+                action["dc_voltage_v"] = float(self.supply.text().strip().removesuffix("V").strip())
+            except ValueError:
+                action["dc_voltage_v"] = 0.0
+        else:
+            action.pop("dc_voltage_v", None)
         if action["operation"] != "legacy":
             action.pop("units", None)
         return action

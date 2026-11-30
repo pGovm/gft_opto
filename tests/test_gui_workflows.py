@@ -235,13 +235,13 @@ class GuiWorkflows(unittest.TestCase):
         ct_ids = [item.instance_id for item in w.workspace_scene.items()
                   if isinstance(item, CurrentTransformerItem)]
         self.assertIn("18", text)
-        self.assertIn("Supply Peaks", text)
+        self.assertIn("DC Voltage Group Peaks", text)
         self.assertIn("Zone Summary", text)
         self.assertIn("Review", text)
         self.assertIn("Test Bus Zone", text)
         self.assertNotIn("bus_zone", text)
         self.assertIn("Primary trip", text)
-        self.assertIn("DC 1", text)
+        self.assertIn("125 V DC", text)
         # Evaluation Output: each zone once, its stages and loads beneath it,
         # and a total for every stage. Zone membership is in the netlist PDF.
         self.assertIn("Evaluation Output", text)
@@ -252,9 +252,9 @@ class GuiWorkflows(unittest.TestCase):
         self.assertNotIn("Equipment:", text)
         self.assertNotIn("Load Breakdown", text)
         self.assertIn("Primary trip: 18 A across assigned supplies", text)
-        self.assertIn("18 A × 1 = 18 A (DC 1)", text)
+        self.assertIn("18 A × 1 = 18 A (125 V DC)", text)
         self.assertIn("Stage total: 18 A", text)
-        self.assertIn("Peak per supply among confirmed, complete configured zones:", text)
+        self.assertIn("Peak per DC voltage group among confirmed, complete configured zones:", text)
         self.assertNotIn("Appendix: Detected Topology Regions", text)
         self.assertNotIn("Annotated One-Line", text)
         self.assertIn("Results saved:", w.footer_status_label.text())
@@ -314,7 +314,7 @@ class GuiWorkflows(unittest.TestCase):
         w = self.window
         breaker = self.add_breaker()
         breaker.properties.update(trip_coil_1_a=12.0, coil_current_basis="per_mechanism",
-                                  trip_coil_1_supply="DC 1", symbol_type="breaker")
+                                  trip_coil_1_supply="DC 1", dc_supply_voltage_v=48, symbol_type="breaker")
         junction = JunctionItem()
         w.workspace_scene.addItem(junction)
         w.workspace_scene.addItem(ConnectionItem(breaker, "right", junction, "node"))
@@ -332,10 +332,11 @@ class GuiWorkflows(unittest.TestCase):
         self.assertNotIn("Connections", text)
         # Readable property names with units in parentheses, readable values.
         for readable in ("Trip Coil 1 (A): 12", "Coil current basis: Per mechanism",
-                         "Trip Coil 1 supply: DC 1", "Circuit Breaker"):
+                         "DC supply voltage (V): 48", "Circuit Breaker"):
             self.assertIn(readable, text)
         for raw in ("trip_coil_1_a", "per_mechanism", "symbol_type", "Symbol:", "breaker\n"):
             self.assertNotIn(raw, text)
+        self.assertNotIn("Trip Coil 1 supply", text)
         # The Type column spells out abbreviated equipment types.
         from gft_opto.gui.pdf_export import type_label
         self.assertEqual(type_label("mos"), "Motor Operated Switch (MOS)")
@@ -667,21 +668,21 @@ class GuiWorkflows(unittest.TestCase):
         self.assign_test_zone(breaker)
         w.breaker_fields["coil_current_basis"].setCurrentIndex(1)
         w.breaker_fields["mechanism_arrangement"].setCurrentIndex(1)
-        field = w.breaker_fields["trip_coil_1_supply"]
-        field.setText("Battery A")
+        field = w.breaker_fields["dc_supply_voltage_v"]
+        field.setText("48")
         field.editingFinished.emit()
         w._on_run_evaluation_clicked()
         self.assertFalse(w.last_result["protection_analysis"]["complete"])
         self.approve_current_zones()
         w._on_run_evaluation_clicked()
-        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["Battery A"]["peak_current_A"], 30)
+        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["48 V DC"]["peak_current_A"], 30)
         w.undo_stack.undo()
-        self.assertEqual(breaker.properties["trip_coil_1_supply"], "DC 1")
+        self.assertEqual(breaker.properties["dc_supply_voltage_v"], 125)
         w.undo_stack.redo()
-        self.assertEqual(breaker.properties["trip_coil_1_supply"], "Battery A")
+        self.assertEqual(breaker.properties["dc_supply_voltage_v"], 48)
         dialog = ZoneDialog(w._protection_netlist(), w.protection_zones, w)
         self.assertTrue(dialog.load_rows[0].supply.isReadOnly())
-        self.assertEqual(dialog.load_rows[0].supply.text(), "Battery A")
+        self.assertEqual(dialog.load_rows[0].supply.text(), "48 V")
         self.assertEqual(dialog.load_rows[0].multiplier.text(), "×3")
         dialog.reject()
         path = Path(self.temp.name) / "hardware.json"
@@ -698,18 +699,18 @@ class GuiWorkflows(unittest.TestCase):
         w.protection_zones[0]["actions"][0]["supply"] = "Legacy DC 2"
         before = w._layout_data()
         dialog = ZoneDialog(w._protection_netlist(), w.protection_zones, w)
-        self.assertEqual(dialog.load_rows[0].supply.text(), "Legacy DC 2")
+        self.assertEqual(dialog.load_rows[0].supply.text(), "125 V")
         dialog.confirmed.setChecked(True)
         dialog.accept()
         with patch("gft_opto.gui.substation_gui.ZoneDialog", return_value=dialog), patch.object(dialog, "exec", return_value=dialog.DialogCode.Accepted):
             w._configure_protection_zones()
-        self.assertEqual(breaker.properties["trip_coil_1_supply"], "Legacy DC 2")
-        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["Legacy DC 2"]["peak_current_A"], 10)
+        self.assertNotIn("trip_coil_1_supply", breaker.properties)
+        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["125 V DC"]["peak_current_A"], 10)
         w.undo_stack.undo()
         self.assertEqual(w._layout_data(), before)
         w.undo_stack.redo()
         w._on_run_evaluation_clicked()
-        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["Legacy DC 2"]["peak_current_A"], 10)
+        self.assertEqual(w.last_result["protection_analysis"]["supply_peaks"]["125 V DC"]["peak_current_A"], 10)
 
     def test_loaded_components_populate_library_with_properties_without_duplicates(self):
         w = self.window

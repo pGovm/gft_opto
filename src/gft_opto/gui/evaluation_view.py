@@ -83,8 +83,13 @@ class EvaluationViewMixin:
             lines = [STUDY_TITLE + netlist["system_name"],
                 "COMPLETE" if report["complete"] else messages.SUBSTATION_GUI4_INCOMPLETE_CONFIGURE_REVIEW_FLAGGED_ZONES_PARTIAL_TOTALS_ARE_NOT,
                 "Each configured zone is a separate fault event. Same-stage loads are simultaneous; other stages are separate.",
-                "DC supplies are reported separately. No battery amp-hour calculation.", ""]
+                "DC voltage groups are reported separately. No battery amp-hour calculation.", ""]
             all_loads, warnings = [], list(report["warnings"])
+            for row in report.get("breaker_dc_voltages", []):
+                if row["voltage_V"] is not None:
+                    lines.append(f"{row['name']}: {row['voltage_V']:g} V DC supply")
+            if report.get("breaker_dc_voltages"):
+                lines.extend(["Currents must be rated for the stated voltage; voltage changes do not rescale currents.", ""])
             lines.extend(messages.SUBSTATION_GUI4_REVIEW_WARNING.format(warning) for warning in warnings)
             for zone in report["zones"]:
                 members = ", ".join(zone.get("members", [])) or "No members"
@@ -119,7 +124,8 @@ class EvaluationViewMixin:
                 relation = "enclosed" if region["enclosed_by"] else "outermost"
                 lines.append(f"  {region['name']} ({relation}; {len(region['connections'])} conductors)")
             lines.append("")
-            lines.append("Peak per supply among confirmed, complete configured zones:")
+            lines.append("Peak per DC voltage group among confirmed, complete configured zones:")
+            lines.append("Loads at the same voltage are grouped together, including separate batteries at that voltage.")
             for supply, peak in report["supply_peaks"].items():
                 lines.append(f"  {supply}: {peak['peak_current_A']:g} A — {peak['zone']} / {peak['stage']}")
             if not report["supply_peaks"]:
