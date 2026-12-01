@@ -137,15 +137,19 @@ def populate_ribbon(window):
     window.load_btn = pdf.add_action(window.import_pdf_action, 0, icon.SP_FileDialogContentsView)
     netlist = RibbonGroup(file, "Netlist")
     window.import_netlist_btn = netlist.add_action(window.import_netlist_action, 0, icon.SP_ArrowDown)
+    window.export_netlist_btn = netlist.add_action(window.export_netlist_action, 1, icon.SP_ArrowUp)
     export = RibbonGroup(file, "Export")
     window.save_results_btn = export.add_action(window.export_results_action, 0, icon.SP_DialogSaveButton)
-    # One button offers both PDFs; it stays disabled until results exist.
+    # One button offers the reports; it stays disabled until results exist.
     export_menu = QMenu(window.save_results_btn)
     export_menu.addAction(window.export_results_action)
     export_menu.addAction(window.save_annotated_one_line_pdf_action)
+    export_menu.addAction(window.save_results_csv_action)
     export_menu.addAction(window.save_netlist_pdf_action)
     window.save_results_btn.setMenu(export_menu)
     window.save_results_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    help_group = RibbonGroup(file, "Help")
+    window.about_btn = help_group.add_action(window.about_action, 0, icon.SP_MessageBoxInformation)
 
     edit = ribbon.add_page("&Edit")
     history = RibbonGroup(edit, "History")

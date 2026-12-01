@@ -10,6 +10,7 @@ The canvas, symbols, wires, and undo commands live in sibling modules.
 This file builds the panels around the workspace and starts the application.
 """
 
+from gft_opto import __version__
 from gft_opto.gui import messages
 
 import functools
@@ -342,6 +343,9 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             ("export_results", "Save Calculation PDF", "Export Results", None, self._on_save_results_clicked),
             ("save_netlist_pdf", "Save Netlist PDF", "Netlist PDF", None, self._on_save_netlist_pdf),
             ("save_annotated_one_line_pdf", "Save Annotated One-Line PDF", "Annotated One-Line PDF", None, self._on_save_annotated_one_line_pdf),
+            ("save_results_csv", "Save Results CSV", "Results CSV", None, self._on_save_results_csv),
+            ("export_netlist", "Export Netlist JSON", "Export Netlist", None, self._on_save_netlist_json),
+            ("about", "About GFT_Analysis_Tool", "About", None, self._show_about),
             ("copy", "Copy Selected Components", "Copy", None, self.workspace_view.copy_selected),
             ("paste", "Paste Components", "Paste", None, self.workspace_view.paste_components),
             ("delete", "Delete Selected", "Delete", None, self.workspace_view.delete_selected),
@@ -363,6 +367,10 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             self.addAction(action)
         self.export_results_action.setEnabled(False)
         self.save_annotated_one_line_pdf_action.setEnabled(False)
+        self.save_results_csv_action.setEnabled(False)
+        self.export_netlist_action.setToolTip(
+            "Save the drawing's components and connections as a netlist JSON file"
+        )
         self.import_netlist_action.setToolTip(
             "Replace the current drawing with a validated netlist JSON file"
         )
@@ -770,6 +778,22 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             QApplication.sendEvent(self.properties_scroll.viewport(), event)
             return True
         return super().eventFilter(watched, event)
+
+    def _show_about(self):
+        """Name, version and purpose of the tool, for support requests."""
+        import platform
+        import PySide6
+        from PySide6.QtCore import qVersion
+        QMessageBox.about(
+            self, "About GFT_Analysis_Tool",
+            f"<b>GFT_Analysis_Tool</b><br>Version {__version__}<br><br>"
+            "Substation momentary DC load calculator. It rebuilds one-line diagrams, "
+            "proposes protection zones and calculates the momentary current each DC "
+            "supply must deliver.<br><br>"
+            "Developed by the GFT_OPTO senior design team at UNC Charlotte for "
+            "GFT Infrastructure, Inc.<br><br>"
+            f"Python {platform.python_version()}, Qt {qVersion()}, PySide6 {PySide6.__version__}",
+        )
 
     def _on_check_circuit_clicked(self):
         """Report open terminals and short circuits in the drawn one-line."""
