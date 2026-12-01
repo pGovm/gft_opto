@@ -1,0 +1,296 @@
+Because the tool's results feed engineering decisions, it was checked in several ways:
+\begin{itemize}
+  \item automated tests of the logic and of the user interface;
+  \item an independent recalculation of every provided layout;
+  \item deliberate faults injected into the code to confirm the tests catch them;
+  \item performance measurements and stress tests;
+  \item a review of the layouts with the sponsor.
+\end{itemize}
+All figures in this section were measured on release 1.1.0.
+
+\subsection{Automated Test Suite}
+
+The project has 372 automated tests in 29 test files (Table~\ref{tab:testmodules}).
+Some tests generate many cases, such as every possible wiring of a small model, adding
+39{,}897 sub-cases in total. The full suite runs in about 40~seconds. The interface
+tests run without opening a window, using Qt's \emph{offscreen} mode, so they can run
+on build servers.
+
+\begin{table}[H]
+  \centering
+  \caption{Automated test files}
+  \label{tab:testmodules}
+  \small
+  \begin{tabularx}{\textwidth}{l r L}
+    \toprule
+    \textbf{Test file} & \textbf{Tests} & \textbf{What it checks} \\
+    \midrule
+    \multicolumn{3}{l}{\emph{Logic: zones and calculation (no user interface)}} \\
+    \texttt{test\_protection\_zones} & 34 & CT-bounded topology regions \\
+    \texttt{test\_protection\_zone\_extended} & 12 & Generated wirings checked against independent algorithms (Section~\ref{sec:generated}) \\
+    \texttt{test\_protection\_study} & 20 & Zone and simultaneous-load examples \\
+    \texttt{test\_study\_integration} & 35 & Detector, study and calculator working together \\
+    \texttt{test\_zone\_proposals} & 12 & Feeder proposals and opposite-side CT overlap \\
+    \texttt{test\_zone\_switching} & 9 & Open switches splitting zones \\
+    \texttt{test\_transfer\_bus\_exclusions} & 3 & Transfer buses get no zone of their own \\
+    \texttt{test\_teammate\_merge} & 24 & Breaker settings, multipliers and approval rules \\
+    \texttt{test\_review\_regressions} & 10 & Defects found in code review \\
+    \texttt{test\_cross\_module\_contracts} & 10 & Drawing, netlist and study agree with each other \\
+    \texttt{test\_configured\_calculator} & 5 & The calculation interface and command line use only configured zones \\
+    \texttt{test\_messages} & 3 & Every message is used and correctly formatted \\
+    \midrule
+    \multicolumn{3}{l}{\emph{User interface (offscreen Qt)}} \\
+    \texttt{test\_gui\_workflows} & 31 & Editing, saving and reopening, properties, copy and paste, exports \\
+    \texttt{test\_gui\_zone\_integration} & 45 & Configure Zones, verification and zone outlines \\
+    \texttt{test\_undo\_commands} & 16 & Every edit undoes to the exact previous drawing and redoes \\
+    \texttt{test\_circuit\_check} & 13 & Validate: open ends, dangling wires and shorts \\
+    \texttt{test\_polish\_regressions} & 9 & Load rows, project files and performance fixes \\
+    \texttt{test\_layout\_grid\_alignment} & 2 & Saved positions and Align to Grid \\
+    \texttt{test\_ribbon\_overflow} & 1 & Every command reachable at the minimum window width \\
+    \texttt{test\_oneline\_demo\_exports} & 1 & All provided layouts evaluate and export with their currents \\
+    \texttt{test\_app\_entrypoints} & 5 & Start-up command, installers and Windows build stay aligned \\
+    \texttt{test\_portable\_source} & 2 & The source in the portable package can be rebuilt \\
+    \midrule
+    \multicolumn{3}{l}{\emph{Release 1.1.0 fixes (Section~\ref{sec:stress})}} \\
+    \texttt{test\_large\_drawing\_performance} & 10 & Faster label placement and zone tracing give identical results; timing on a 1{,}000-component station \\
+    \texttt{test\_netlist\_cli} & 16 & Exported netlists with saved zones, netlist import and the command-line calculator \\
+    \texttt{test\_current\_limits} & 11 & The \SI{1000}{A} limit, the entry fields and readable warnings \\
+    \texttt{test\_junction\_properties} & 7 & Properties panel fields match Create Component and survive saving \\
+    \texttt{test\_duplicate\_ids} & 8 & Repeated IDs in Validate, the study, renaming and pasting \\
+    \texttt{test\_pdf\_background} & 11 & PDF background resolution, colors and error messages \\
+    \texttt{test\_rename\_and\_bounds} & 7 & Renaming keeps results; coordinate limits in layout files \\
+    \midrule
+    \textbf{Total} & \textbf{372} & plus 39{,}897 generated sub-cases \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Continuous integration.} Every change pushed to the project's GitHub
+repository, and every pull request, automatically runs the full suite on Windows and
+Linux through GitHub Actions. A change that breaks a test is caught before it reaches
+the main branch.
+
+\paragraph{Running the tests.} From the project folder:
+\begin{lstlisting}
+uv sync --locked --group test
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+\end{lstlisting}
+On Windows, set \texttt{QT\_QPA\_PLATFORM} to \texttt{offscreen} first and use
+\texttt{.venv\textbackslash Scripts\textbackslash python.exe}.
+
+\subsection{Code Coverage}
+
+Coverage measures how much of the code the tests run. The suite runs 82.4\% of the
+lines and 71.9\% of the branches (Table~\ref{tab:coverage}).
+
+\begin{table}[H]
+  \centering
+  \caption{Test coverage by module}
+  \label{tab:coverage}
+  \small
+  \begin{tabular}{l r l r}
+    \toprule
+    \multicolumn{2}{c}{\textbf{Logic}} & \multicolumn{2}{c}{\textbf{User interface}} \\
+    \cmidrule(lr){1-2}\cmidrule(lr){3-4}
+    \texttt{protection\_zones} & 99.7\% & \texttt{circuit\_check} & 97.1\% \\
+    \texttt{breaker\_settings} & 100.0\% & \texttt{zone\_dialog} & 95.6\% \\
+    \texttt{protection\_study} & 94.5\% & \texttt{custom\_widget\_tool} & 92.0\% \\
+    \texttt{netlist\_manager} & 71.1\% & \texttt{commands} & 90.1\% \\
+    \texttt{momentary\_calc2} & 53.9\% & \texttt{evaluation\_view} & 87.8\% \\
+    & & \texttt{project\_files} & 86.9\% \\
+    & & \texttt{pdf\_background} & 84.8\% \\
+    & & \texttt{layout\_io} & 84.1\% \\
+    & & \texttt{substation\_gui} & 84.0\% \\
+    & & \texttt{pdf\_export} & 82.2\% \\
+    & & \texttt{symbols} & 81.7\% \\
+    & & \texttt{workspace} & 31.1\% \\
+    \midrule
+    \multicolumn{4}{c}{\textbf{Overall: 82.4\% of lines, 71.9\% of branches}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The code that determines the results (the zone detector, the study and the breaker
+multipliers) is 94--100\% covered. Two modules have lower coverage:
+\begin{itemize}
+  \item \texttt{workspace} is mostly mouse handling (dragging, wiring and rotating),
+        which was tested by hand rather than with simulated mouse events.
+  \item \texttt{momentary\_calc2} contains an older calculation interface, from before
+        zones were added, that the tool no longer uses. It also holds the command-line
+        calculator, which its tests run as a separate program, out of coverage's view.
+        The parts the calculation uses, the \texttt{Load} and \texttt{Scenario}
+        classes, are fully tested.
+\end{itemize}
+
+\subsection{Independent Calculation Check}
+
+To confirm the results, a separate script recalculated every provided layout
+\emph{without using any of the tool's code}. Working from the saved layout files, it
+followed the same steps an engineer would by hand:
+\begin{enumerate}
+  \item trace each zone through the wiring from its protected equipment, stopping at
+        its boundary CTs and at open switches;
+  \item look up each assigned coil's current and DC supply, and apply the multiplier;
+  \item add the simultaneous currents per stage and per supply.
+\end{enumerate}
+It then compared its answers with the tool's. As Table~\ref{tab:validation} shows,
+every zone membership, stage total and supply subtotal matched; the largest
+difference was \SI{0}{A}.
+
+\begin{table}[H]
+  \centering
+  \caption{Independent recalculation and timing, release 1.1.0 (median of three runs)}
+  \label{tab:validation}
+  \small
+  \begin{tabular}{l r r r r r r r}
+    \toprule
+    & & \multicolumn{3}{c}{\textbf{Matching the hand method}} & \multicolumn{3}{c}{\textbf{Time (ms)}} \\
+    \cmidrule(lr){3-5}\cmidrule(lr){6-8}
+    \textbf{Layout} & \textbf{Zones} & \textbf{Membership} & \textbf{Stages} & \textbf{Supplies} & \textbf{Open} & \textbf{Evaluate} & \textbf{PDF} \\
+    \midrule
+    1M-1L01 & 8 & 8/8 & 32/32 & 32/32 & 17 & 17 & 213 \\
+    1P-1L01-Model & 5 & 5/5 & 14/14 & 14/14 & 10 & 30 & 259 \\
+    1U-1L01-Layout1 & 11 & 11/11 & 44/44 & 44/44 & 18 & 22 & 370 \\
+    1U-1L01-Model\_1 & 13 & 13/13 & 48/48 & 48/48 & 24 & 62 & 272 \\
+    1U-1L01-Model\_5 & 6 & 6/6 & 24/24 & 24/24 & 13 & 13 & 353 \\
+    1U-1L01\_1 & 7 & 7/7 & 16/16 & 16/16 & 12 & 17 & 373 \\
+    A-089881-Layout1 & 2 & 2/2 & 8/8 & 8/8 & 3 & 4 & 248 \\
+    A-89887-Layout1 & 6 & 6/6 & 24/24 & 24/24 & 14 & 13 & 212 \\
+    AA-69925-Layout1 & 9 & 9/9 & 36/36 & 36/36 & 15 & 27 & 358 \\
+    AS-1-Layout1 & 6 & 6/6 & 24/24 & 24/24 & 8 & 8 & 221 \\
+    AS-11-Layout1 & 7 & 7/7 & 28/28 & 28/28 & 14 & 14 & 252 \\
+    MVEC reference draft & 3 & 3/3 & --- & --- & 11 & 7 & 291 \\
+    Two-zone demonstration & 2 & 2/2 & 5/5 & 7/7 & 5 & 3 & 259 \\
+    \midrule
+    \textbf{Total} & \textbf{85} & \textbf{85/85} & \textbf{303/303} & \textbf{305/305} & & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+By hand, these 13 layouts would take about 3{,}800 individual steps: wire traces,
+current look-ups, multiplications and additions. The tool does them in well under a
+second.
+
+\subsection{Generated-Case Checks}\label{sec:generated}
+
+Beyond hand-written examples, the zone detector and the calculation were compared with
+simpler, independently written algorithms on automatically generated inputs:
+
+\begin{itemize}
+  \item \textbf{Exhaustive wiring.} All 32{,}768 possible wirings of a model with two
+        CTs and six terminals, each checked against an independent search.
+  \item \textbf{Random topologies.} 1{,}000 randomly generated stations, with their
+        regions checked against an independent depth-first search.
+  \item \textbf{Invariance.} 200 cases confirming that the result does not change with
+        the order in which components were drawn, the direction of the wires, or a
+        rebuild of the drawing.
+  \item \textbf{Random studies.} 250 randomly generated multi-zone studies, with their
+        totals checked against independent arithmetic.
+  \item \textbf{Faster methods.} The faster zone tracing and label placement of release
+        1.1.0 were compared with the original methods on all 13 provided layouts and
+        120 random networks. Every zone, total and label position was identical.
+\end{itemize}
+
+\subsection{Fault-Injection Check}
+
+A passing test proves little unless it would fail if the code were wrong. To check
+this, faults were deliberately introduced, one at a time, into a copy of the
+\texttt{circuit\_check} and \texttt{commands} modules: for example, removing the
+dangling-wire check, not restoring bus nodes on undo, and not reconnecting a wire
+after a split. All 14 faults were caught by at least one test. Each fix in release
+1.1.0 was checked the same way: with the fix removed, at least one of its new tests
+fails.
+
+\subsection{Performance}
+
+Every provided layout, including the largest (92 components and 13 zones), opens in
+under \SI{0.03}{s} and evaluates in under \SI{0.07}{s}. Exporting the calculation PDF
+takes between 0.2 and \SI{0.4}{s} (Table~\ref{tab:validation}). These timings were
+measured on a Linux desktop computer. Section~\ref{sec:stress} gives timings for much
+larger generated stations.
+
+\subsection{Stress Testing}\label{sec:stress}
+
+Before release 1.1.0, the whole tool was tested well beyond the provided layouts. The
+problems this found were fixed in release 1.1.0 (Table~\ref{tab:defects}); the results
+below were measured after the fixes.
+
+\paragraph{Large drawings.} Generated stations with about 1{,}000 and 2{,}000
+components, each feeder a bus tap, CT, breaker, CT and line, are ten and twenty times
+the size of the largest provided layout. Release 1.0.0 slowed sharply on them, because
+every label was checked against every wire after each edit, and every zone was traced
+through the whole network. Release 1.1.0 checks only the wires near each label and
+traces each zone only through the part of the network it reaches
+(Table~\ref{tab:stress}).
+
+\begin{table}[H]
+  \centering
+  \caption{Generated stations: time for each operation, releases 1.0.0 and 1.1.0}
+  \label{tab:stress}
+  \small
+  \begin{tabular}{l r r r r}
+    \toprule
+    & \multicolumn{2}{c}{\textbf{1{,}000 components}} & \multicolumn{2}{c}{\textbf{2{,}000 components}} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    \textbf{Operation} & \textbf{1.0.0} & \textbf{1.1.0} & \textbf{1.0.0} & \textbf{1.1.0} \\
+    \midrule
+    Open a layout & \SI{5.4}{s} & \SI{0.2}{s} & \SI{20}{s} & \SI{0.5}{s} \\
+    Run Evaluation & \SI{11.7}{s} & \SI{1.4}{s} & \SI{44}{s} & \SI{3.7}{s} \\
+    Rotate one breaker & \SI{4.5}{s} & \SI{0.1}{s} & \SI{18}{s} & \SI{0.2}{s} \\
+    Rotate everything & \SI{31.7}{s} & \SI{0.3}{s} & \SI{115}{s} & \SI{0.9}{s} \\
+    Paste a copy of everything & \SI{52.8}{s} & \SI{0.7}{s} & did not finish & \SI{1.6}{s} \\
+    Undo a delete & \SI{49.7}{s} & \SI{0.4}{s} & did not finish & \SI{0.9}{s} \\
+    Annotated one-line PDF & \SI{11.6}{s} & \SI{0.7}{s} & --- & \SI{1.1}{s} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Undo and redo.} 1{,}200 random edits were made on four provided layouts:
+moves, rotations, resizing, copy and paste, deletions, wiring, wire splits, property
+changes and Align to Grid. Undoing every edit restored each original drawing exactly,
+and redoing them restored each edited drawing, with no errors.
+
+\paragraph{Damaged files.} 1{,}050 randomly corrupted layout and netlist files were
+opened. 980 of them (93\%) were refused with a message explaining why. The other 70
+still described valid drawings: each opened, validated, evaluated, exported both PDFs
+and saved again without an error.
+
+\subsection{Defects Found by Testing}
+
+Testing also found problems outside the calculation, which were fixed.
+Table~\ref{tab:defects} lists examples; the last seven were found by the stress test
+and fixed in release 1.1.0.
+
+\begin{table}[H]
+  \centering
+  \caption{Examples of defects found and fixed}
+  \label{tab:defects}
+  \begin{tabularx}{\textwidth}{L L}
+    \toprule
+    \textbf{Defect} & \textbf{Fix} \\
+    \midrule
+    At the minimum window width, some ribbon buttons ran off the edge of the window. & Ribbon tabs scroll sideways; a test checks every command is reachable. \\
+    The Linux installer failed after being edited on Windows, because of Windows line endings. & The repository now stores text files with Linux line endings, whichever system saves them. \\
+    When few fields were shown, the properties panel spread them across its full height. & The rows now stay at the top for every type of equipment. \\
+    Opening a large layout took several seconds, because equipment labels were repositioned after every wire. & Label placement is now batched; the largest layout opens in under \SI{0.03}{s}. \\
+    On a 1{,}000-component station, pasting or undoing a delete took nearly a minute. & Labels check only nearby wires, and zones are traced only where they reach (Table~\ref{tab:stress}). \\
+    The properties panel offered status and currents for junctions, but they were lost on saving. & The panel offers the same current fields as Create Component, and none on junctions, grounds or incoming lines. \\
+    A current of 1{,}000{,}000~A was accepted, and the study could still be complete. & Currents are limited to \SI{1000}{A}; a larger value in an older file is left out, and the study stays incomplete. \\
+    Several components could show the same ID, so the results could not tell them apart. & Validate lists repeated IDs, the properties panel refuses them, and the study stays incomplete. \\
+    A PDF sheet over about 150 inches failed to import, with only a technical message in the status bar. & Backgrounds are shown at a resolution that fits in memory, and problems are explained in a dialog. \\
+    Netlists exported by the tool could not be evaluated with saved zones from the command line, because their IDs differed. & The type prefix in exported IDs is removed when a netlist is read. \\
+    Renaming the project cleared the results. & The results are kept and take the new name. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Review with the Sponsor}
+
+In November 2026, the sponsor reviewed the 13 provided layouts and confirmed that they
+correctly represent their one-line drawings. The sponsor also settled three scope
+questions:
+\begin{itemize}
+  \item surge arresters are included in the drawing and in Create Component;
+  \item the breaker settings remain available;
+  \item a separate validation study using manufacturers' coil currents is not required.
+\end{itemize}
