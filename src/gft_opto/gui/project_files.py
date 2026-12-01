@@ -3,6 +3,7 @@ import copy
 import functools
 import json
 from gft_opto.logic.protection_study import is_transfer_bus
+from gft_opto.logic.dc_supplies import merged_with_defaults, supply_users, validate_supplies
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtWidgets import QFileDialog, QListWidgetItem, QMessageBox
@@ -44,7 +45,8 @@ class ProjectFilesMixin:
         pdf_bounds = ([bounds.x(), bounds.y(), bounds.width(), bounds.height()]
                       if bounds is not None else getattr(self, "_pdf_bounds", None))
         return {
-            "version": 1, "dc_grouping": "voltage", "project": self.project_box.text().strip() or "Untitled Project",
+            "version": 1, "project": self.project_box.text().strip() or "Untitled Project",
+            "dc_supplies": copy.deepcopy(self.dc_supplies),
             "scene_rect": [rect.x(), rect.y(), rect.width(), rect.height()],
             "pdf": self.pdf_path,
             "pdf_bounds": pdf_bounds,
@@ -115,6 +117,8 @@ class ProjectFilesMixin:
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             scene = build_scene(data)
+            if "dc_supplies" in data:
+                validate_supplies(data["dc_supplies"])
             pdf = data.get("pdf")
             normalized_pdf = str((Path(path).resolve().parent / pdf).resolve()) if pdf else pdf
             pdf = normalized_pdf
@@ -259,6 +263,8 @@ class ProjectFilesMixin:
             "components": components,
             "connections": connections,
             "zones": [],
+            **({"dc_supplies": validate_supplies(netlist["dc_supplies"])}
+               if "dc_supplies" in netlist else {}),
             "library": {},
             "settings": {
                 "grid_visible": True,
@@ -285,6 +291,10 @@ class ProjectFilesMixin:
         for zone in self.protection_zones:
             zone.pop("demonstration_complete", None)
             zone["name"] = zone["name"].removeprefix("DEMO - ")
+            # Load voltages from the short-lived voltage-grouping version;
+            # supplies now carry the voltage.
+            for action in zone["actions"]:
+                action.pop("dc_voltage_v", None)
         view = self.workspace_view
         view._cancel_pending()
         view._clear_drop_preview()
@@ -335,6 +345,10 @@ class ProjectFilesMixin:
         view.set_snap_to_grid(settings["snap"])
         view.set_pdf_visible(settings["pdf_visible"])
         view.set_grid_opacity(settings["grid_opacity"])
+        for item in staged_scene.items():
+            if isinstance(getattr(item, "properties", None), dict):
+                item.properties.pop("dc_supply_voltage_v", None)
+        self.dc_supplies = self._supplies_for_layout(data)
         reserve_ids(staged_scene)
         self.last_result = self.last_netlist = None
         self.output_box.clear()
@@ -350,6 +364,15 @@ class ProjectFilesMixin:
         self._loading = False
         self._mark_modified()
         view.fitInView(staged_scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+
+    def _supplies_for_layout(self, data):
+        """The layout's DC supplies; older layouts get DC 1, DC 2 and every name they use."""
+        if "dc_supplies" in data:
+            return validate_supplies(data["dc_supplies"])
+        netlist = self._protection_netlist()
+        netlist.pop("dc_supplies")  # The previous layout's list, not this one's.
+        return merged_with_defaults([], supply_users(netlist, self.protection_zones))
 
 
     def closeEvent(self, event):

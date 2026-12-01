@@ -2,6 +2,7 @@
 import copy
 from dataclasses import dataclass
 
+from gft_opto.logic.breaker_settings import breaker_settings, SUPPLY_KEYS
 from gft_opto.logic.protection_study import kind
 
 
@@ -16,7 +17,7 @@ class OperatingLoadRow:
     current: object
     saved_action: dict
 
-    def to_action(self, components, zones):
+    def to_action(self, components, zones, default_supply="DC 1"):
         action = copy.deepcopy(self.saved_action)
         action.update(component=self.equipment.currentData() or "",
                       load=self.load.currentData(), stage=self.stage.currentText().strip(),
@@ -25,18 +26,15 @@ class OperatingLoadRow:
             action.update(custom_load={
                 "name": self.saved_action.get("custom_load", {}).get("name") or "Other load",
                 "amps": self.current.value()}, stage="Background load",
-                operation="device")
+                supply=self.supply.currentData() or default_supply, operation="device")
         else:
             action.pop("custom_load", None)
-        action.pop("supply", None)
-        component = components.get(action["component"])
-        if component is None or kind(component) != "breaker":
-            try:
-                action["dc_voltage_v"] = float(self.supply.text().strip().removesuffix("V").strip())
-            except ValueError:
-                action["dc_voltage_v"] = 0.0
-        else:
-            action.pop("dc_voltage_v", None)
+            component = components.get(action["component"])
+            if component is None or kind(component) != "breaker":
+                action["supply"] = self.supply.currentData() or ""
+            elif action["operation"] != "legacy" and breaker_settings(
+                    component, zones, default_supply)[SUPPLY_KEYS[action["load"]]]:
+                action.pop("supply", None)
         if action["operation"] != "legacy":
             action.pop("units", None)
         return action

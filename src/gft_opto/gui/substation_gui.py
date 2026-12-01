@@ -13,6 +13,7 @@ This file builds the panels around the workspace and starts the application.
 from gft_opto import __version__
 from gft_opto.gui import messages
 
+import copy
 import functools
 import sys
 import math
@@ -51,7 +52,9 @@ from gft_opto.logic.protection_study import UNNAMED_KINDS, id_key, propose_zones
 from gft_opto.gui.zone_dialog import ZoneDialog
 from gft_opto.gui.theme import SCROLLBAR_STYLE, readable_palette, ui_font
 from gft_opto.gui.ribbon import RibbonBar, populate_ribbon
-from gft_opto.logic.breaker_settings import breaker_settings, SETTING_KEYS
+from gft_opto.logic.breaker_settings import breaker_settings, SETTING_KEYS, SUPPLY_KEYS
+from gft_opto.logic.dc_supplies import default_supplies, default_supply_name, supply_label, supply_users
+from gft_opto.gui.dc_supplies_dialog import DcSuppliesDialog
 from pathlib import Path
 from collections import defaultdict
 
@@ -158,6 +161,8 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         self.last_netlist: dict | None = None
         self.last_result: dict | None = None
         self.protection_zones = []
+        # The station's batteries. Coils and loads refer to them by name.
+        self.dc_supplies = default_supplies()
         self._zone_overlays = []
         self._zone_report = None
         self._zones_visible = True
@@ -352,6 +357,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             ("rotate", "Rotate Selected 90°", "Rotate 90°", None, self.workspace_view.rotate_selected),
             ("create_component", "Create Component", "Create Component", None, self._on_create_component_clicked),
             ("validate", "Validate Circuit", "Validate", None, self._on_check_circuit_clicked),
+            ("dc_supplies", "DC Supplies (Batteries)", "DC Supplies", None, self._edit_dc_supplies),
             ("configure_zones", "Configure Protection Zones", "Configure Zones", None, self._configure_protection_zones),
             ("align_grid", "Align to Grid", "Align to Grid", None, self._align_to_grid),
             ("evaluate", "Run Evaluation", "Run Evaluation", None, self._on_run_evaluation_clicked),
@@ -368,6 +374,10 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         self.export_results_action.setEnabled(False)
         self.save_annotated_one_line_pdf_action.setEnabled(False)
         self.save_results_csv_action.setEnabled(False)
+        self.dc_supplies_action.setToolTip(
+            "Name the station's batteries and their voltages. Breaker coils and "
+            "other loads are assigned to these supplies, and each gets its own total."
+        )
         self.export_netlist_action.setToolTip(
             "Save the drawing's components and connections as a netlist JSON file"
         )
@@ -695,8 +705,10 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             "mechanism_arrangement": [("Shared mechanism", "shared"), ("Independent per pole", "independent")],
         }
         labels = {"coil_current_basis": "Coil current basis:", "mechanism_arrangement": "Mechanisms:",
-                  "pole_count": "Breaker poles:", "dc_supply_voltage_v": "DC supply voltage (V):"}
-        for row, key in enumerate((key for key in SETTING_KEYS if not key.endswith("_supply")), 9):
+                  "pole_count": "Breaker poles:", "trip_coil_1_supply": "Trip Coil 1 supply:",
+                  "trip_coil_2_supply": "Trip Coil 2 supply:", "close_coil_supply": "Close Coil supply:",
+                  "motor_supply": "Motor supply:"}
+        for row, key in enumerate(SETTING_KEYS, 9):
             label = QLabel(labels[key])
             if key in choices:
                 field = QComboBox()
@@ -709,8 +721,9 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
                 field.setRange(1, 3)
                 field.valueChanged.connect(lambda _value, key=key: self._on_breaker_setting_changed(key))
             else:
-                field = QLineEdit()
-                field.editingFinished.connect(lambda key=key: self._on_breaker_setting_changed(key))
+                field = QComboBox()
+                field.setToolTip("Supplies are listed under Analysis > DC Supplies")
+                field.currentIndexChanged.connect(lambda _index, key=key: self._on_breaker_setting_changed(key))
             properties_layout.addWidget(label, row, 0)
             properties_layout.addWidget(field, row, 1)
             self.breaker_fields[key] = field
@@ -718,9 +731,6 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         self.breaker_fields["coil_current_basis"].setToolTip(
             "Applies to trip and close coils. Motor currents are always entered for the whole device."
         )
-        self.breaker_fields["dc_supply_voltage_v"].setToolTip(
-            "Nominal DC voltage for this breaker's coils and motor. Enter currents rated "
-            "for this voltage; changing voltage does not automatically convert currents.")
         # Pack the rows at the top. Without this, spare height is shared between
         # rows, so selections with few fields (transformer, PT, bus) spread out.
         properties_layout.setRowStretch(properties_layout.rowCount(), 1)
@@ -838,11 +848,11 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
     def _protection_netlist(self):
         netlist = netlist_from_scene(self.workspace_scene,
             system_name=self.project_box.text().strip() or "Untitled Project")
-        netlist["dc_grouping"] = "voltage"
         labels = {item.instance_id: item.visible_id() for item in self.workspace_scene.items()
                   if isinstance(item, OneLineSymbolItem)}
         for component in netlist["components"]:
             component["label"] = labels[component["id"]]
+        netlist["dc_supplies"] = copy.deepcopy(self.dc_supplies)
         return netlist
 
     def _build_current_netlist(self):
@@ -850,7 +860,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             self.workspace_scene,
             project_name=self.project_box.text().strip() or "Untitled Project",
         )
-        netlist["dc_grouping"] = "voltage"
+        netlist["dc_supplies"] = copy.deepcopy(self.dc_supplies)
         return netlist
 
     def _scene_topology(self):
@@ -886,7 +896,67 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             self._on_run_evaluation_clicked()
 
     def _apply_study_settings(self, settings):
+        if "dc_supplies" in settings:
+            self.dc_supplies = copy.deepcopy(settings["dc_supplies"])
         self._apply_protection_zones(settings["zones"])
+
+    def _default_supply(self):
+        return default_supply_name({"dc_supplies": self.dc_supplies})
+
+    def _edit_dc_supplies(self):
+        users = supply_users(self._protection_netlist(), self.protection_zones)
+        dialog = DcSuppliesDialog(self.dc_supplies, users, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_dc_supplies(dialog.supplies, dialog.renames)
+
+    def _apply_dc_supplies(self, supplies, renames):
+        """Replace the supply list as one undoable edit.
+
+        A renamed supply is renamed on every coil and load row that uses it.
+        Coils that relied on the default supply get it written out, so that
+        changing the list never moves them to another supply.
+        """
+        if supplies == self.dc_supplies and not renames:
+            return
+        old_default = self._default_supply()
+        new_default = default_supply_name({"dc_supplies": supplies})
+        changes = []
+        if renames or new_default != old_default:
+            for item in self.workspace_scene.items():
+                if not (isinstance(item, OneLineSymbolItem) and item.equip_type == "breaker"):
+                    continue
+                props = self._symbol_properties(item)
+                settings = breaker_settings({"id": item.instance_id, "properties": props},
+                                            self.protection_zones, old_default)
+                for key in dict.fromkeys(SUPPLY_KEYS.values()):
+                    if settings[key]:
+                        target = renames.get(settings[key], settings[key])
+                        if props.get(key) != target:
+                            changes.append((item, key, target))
+        zones = copy.deepcopy(self.protection_zones)
+        for zone in zones:
+            for action in zone["actions"]:
+                if action.get("supply") in renames:
+                    action["supply"] = renames[action["supply"]]
+        self.undo_stack.beginMacro("Edit DC supplies")
+        self.undo_stack.push(ReplaceZonesCommand(
+            {"zones": self.protection_zones, "dc_supplies": self.dc_supplies},
+            {"zones": zones, "dc_supplies": supplies}, self._apply_study_settings))
+        for item, key, value in changes:
+            self.undo_stack.push(EditPropertyCommand(item, key, value, self._on_selection_changed))
+        self.undo_stack.endMacro()
+        self._mark_modified()
+        self.footer_status_label.setText(
+            "DC supplies: " + ", ".join(supply_label(entry["name"], supplies) for entry in supplies))
+
+    def _fill_supply_field(self, field, current):
+        """List the defined supplies, plus the breaker's own if it is not defined."""
+        field.clear()
+        for entry in self.dc_supplies:
+            field.addItem(supply_label(entry["name"], self.dc_supplies), entry["name"])
+        if current and field.findData(current) < 0:
+            field.addItem(f"{current} (not in DC Supplies)", current)
+        field.setCurrentIndex(field.findData(current) if current else -1)
 
     def _apply_protection_zones(self, zones):
         self.protection_zones = zones
@@ -1149,15 +1219,16 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         for widget in self._breaker_widgets:
             widget.setVisible(breaker is not None)
         if breaker is not None:
-            settings = breaker_settings({"id": breaker.instance_id, "properties": self._symbol_properties(breaker)}, self.protection_zones)
+            settings = breaker_settings({"id": breaker.instance_id, "properties": self._symbol_properties(breaker)},
+                                        self.protection_zones, self._default_supply())
             for key, field in self.breaker_fields.items():
                 field.blockSignals(True)
-                if isinstance(field, QComboBox):
+                if key.endswith("_supply"):
+                    self._fill_supply_field(field, settings[key])
+                elif isinstance(field, QComboBox):
                     field.setCurrentIndex(field.findData(settings[key]))
                 elif isinstance(field, QSpinBox):
                     field.setValue(settings[key])
-                else:
-                    field.setText(f"{settings[key]:g}" if key == "dc_supply_voltage_v" else settings[key])
                 field.blockSignals(False)
         if len(items) != 1:
             self.prop_type.setText("—")
@@ -1256,25 +1327,17 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             return
         field = self.breaker_fields[key]
         value = field.currentData() if isinstance(field, QComboBox) else field.value() if isinstance(field, QSpinBox) else field.text().strip()
-        if key == "dc_supply_voltage_v":
-            try:
-                value = float(value)
-                if not math.isfinite(value) or value <= 0:
-                    raise ValueError
-            except (ValueError, TypeError):
-                self.footer_status_label.setText(messages.BREAKER_SETTINGS_INVALID_DC_VOLTAGE)
-                self._on_selection_changed()
-                return
         if value is None or value == "":
-            self.footer_status_label.setText("Enter a DC supply name for this breaker load")
+            self.footer_status_label.setText("Choose a DC supply for this breaker load")
             self._on_selection_changed()
             return
-        settings = breaker_settings({"id": symbol.instance_id, "properties": self._symbol_properties(symbol)}, self.protection_zones)
+        settings = breaker_settings({"id": symbol.instance_id, "properties": self._symbol_properties(symbol)},
+                                    self.protection_zones, self._default_supply())
         settings[key] = value
         # Materialize compatible legacy defaults together, making this equipment
         # authoritative for every zone. One Undo restores the entire edit.
         changes = [(name, val) for name, val in settings.items()
-                   if val != "" and not name.endswith("_supply") and symbol.properties.get(name) != val]
+                   if val != "" and symbol.properties.get(name) != val]
         if changes:
             self.undo_stack.beginMacro(f"Edit {symbol.visible_id()} breaker settings")
             for name, val in changes:

@@ -76,7 +76,7 @@ class ResultsCsvTests(WindowTest):
             rows = list(csv.reader(stream))
         self.assertEqual(tuple(rows[0]), RESULTS_CSV_COLUMNS)
         report = self.window.last_result["protection_analysis"]
-        expected = [[zone["name"], scenario["stage"], supply, str(amps),
+        expected = [[zone["name"], scenario["stage"], supply, "125.0", str(amps),
                      str(zone["complete"]), str(report["complete"])]
                     for zone in report["zones"] for scenario in zone["scenarios"]
                     for supply, amps in scenario["supplies"].items()]

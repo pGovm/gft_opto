@@ -4,19 +4,19 @@ A desktop tool for working out the momentary DC current a substation's station
 battery must supply when protection operates. You rebuild the station's one-line
 diagram over the original PDF, the tool finds the protection zones bounded by
 CTs, and it totals the trip coil, close coil and motor currents for each zone,
-operating stage and DC voltage group.
+operating stage and DC supply (battery).
 
 ## What it does
 
 - **Draw the one-line:** import the one-line PDF as a background, then place and
   connect breakers, switches, CTs, buses, transformers and other equipment.
 - **Enter equipment data:** coil and motor currents, open/closed status, breaker
-  pole arrangement, and nominal DC supply voltage.
+  pole arrangement, and which DC supply (battery) feeds each coil.
 - **Find protection zones:** bus, transformer and line zones are proposed
   automatically from the CT boundaries and can be reviewed and edited.
 - **Calculate loads:** for each zone and stage (primary trip, reclose, motor
   inrush, ...), the currents that operate together are summed, and each DC
-  voltage group's peak current is reported.
+  supply's peak current is reported.
 - **Export results:** save the layout and export a PDF calculation report.
 
 Results stay marked as provisional until every zone has been reviewed and
@@ -84,7 +84,7 @@ uv run gft-opto
 | **File** | New (`Ctrl+N`), Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`), Import PDF, Import Netlist, Export Netlist (JSON), Export Results (calculation PDF, annotated one-line PDF, results CSV or netlist PDF), About |
 | **Edit** | Undo, Redo, Copy, Paste, Delete, Rotate 90°, Create Component |
 | **View** | Show Grid, Show PDF, Show Circuit, Show Zones, Snap to Grid, grid opacity, Align to Grid |
-| **Analysis** | Validate, Configure Zones, Run Evaluation, Expand Analysis |
+| **Analysis** | Validate, DC Supplies, Configure Zones, Run Evaluation, Expand Analysis |
 
 - Ribbon pages scroll sideways when the window is narrow.
 - The **Project** field, top right, names the current layout.
@@ -157,7 +157,20 @@ equipment, CT boundaries and operating loads.
 - Choose a detected region to keep its exact equipment and connections, or pick
   the protected equipment and CTs yourself.
 
-**4. Set breaker settings.** Select each breaker; these settings apply in every
+**4. List the DC supplies.** Click **Analysis > DC Supplies** and list each
+battery or other DC supply in the station with its voltage. A new layout starts
+with DC 1 and DC 2 at 125 V; older layouts get DC 1, DC 2 and every supply name
+they already use.
+
+- Renaming a supply renames it on every coil and load row that uses it. The
+  affected zones must then be verified again.
+- A supply that is still in use can't be removed.
+- Changing only a voltage doesn't need the zones to be verified again, because
+  the voltage doesn't change any current.
+- Coils with no supply chosen use DC 1, or the first supply in the list if
+  there is no DC 1.
+
+**5. Set breaker settings.** Select each breaker; these settings apply in every
 zone and can be undone.
 
 | Setting | Options |
@@ -165,9 +178,9 @@ zone and can be undone.
 | Coil current basis | Whole breaker, or per mechanism |
 | Mechanisms | Shared, or independent per pole |
 | Breaker poles | 1 to 3 |
-| DC supply voltage (V) | Nominal voltage for the breaker's coils and motor; defaults to 125 V |
+| Supplies | DC supply for Trip Coil 1, Trip Coil 2, Close Coil and the motor, chosen from the DC Supplies list |
 
-**5. Assign operating loads.** In each load row, choose the equipment, the coil
+**6. Assign operating loads.** In each load row, choose the equipment, the coil
 or motor, the stage, and all-pole or one-pole operation.
 
 - The multiplier comes from the breaker settings. Three independent mechanisms
@@ -175,10 +188,11 @@ or motor, the stage, and all-pole or one-pole operation.
   whole-breaker current counts once.
 - One-pole operation needs independent mechanisms and per-mechanism coil data.
 - Motor current is for the whole device and is never multiplied by the poles.
-- Non-breaker devices have an editable **DC voltage (V)** in the row.
+- Breaker rows show the supply set in the breaker's properties. Other devices
+  choose their supply in the row.
 - Trip Coil 2 is only included if you assign it.
 - **Other loads:** choose **Other** as the equipment and type the amps in the
-  **Load** cell and enter its DC voltage. This is standing background current added to
+  **Load** cell and choose its DC supply. This is standing background current added to
   every stage in that zone; for example, a 10 A trip stage plus a 5 A Other load
   totals 15 A. A zone with only Other loads gets a **Background load** stage.
 - **Selecting cells:** click a cell, Shift-click for a rectangular range, or
@@ -188,7 +202,7 @@ or motor, the stage, and all-pole or one-pole operation.
   contain selected cells after confirmation. Inside text fields, these keys
   edit the text instead.
 
-**6. Verify and save.** Tick each zone's verification box, or use **Verify all
+**7. Verify and save.** Tick each zone's verification box, or use **Verify all
 zones**, then Save.
 
 - **Verify all zones** confirms zones that are complete and leaves the rest as
@@ -208,19 +222,11 @@ zones**, then Save.
   them. If primary and backup loads overlap, put them in the same stage.
 - A motor's inrush and running currents can't be in the same stage.
 - Each physical coil or motor counts once per stage.
-- Loads at the same DC voltage are grouped together; different voltages are
-  reported separately. Separate batteries with the same voltage are treated as
-  one group, so these totals describe voltage groups rather than individual batteries.
+- Each DC supply is reported separately, never combined into one battery
+  total, even when two supplies have the same voltage.
 - CTs define zone boundaries and are never loads.
-- Select a breaker and enter **DC supply voltage (V)** in its properties.
-  This applies to its trip coils, close coil, and motor, and is saved with the
-  layout. Older layouts default to 125 V DC. Calculation reports list each
-  breaker's voltage. Changing it requires renewed review and supports Undo/Redo.
-- Voltage doesn't scale the currents: enter currents rated for that voltage.
-- The operating-load table shows only the breaker's voltage, for example
-  **48 V**, inherited from its properties. DC 1/DC 2 names are no longer inputs.
-  Saved workspace layouts and exported netlists record voltage grouping. Older
-  command-line netlists without this setting retain their original named-supply calculations.
+- The voltage of each supply is shown in the reports but doesn't scale the
+  currents: enter currents rated for that supply's voltage.
 - The tool doesn't infer protection from the PDF artwork or from equipment that
   sits close together. CT and relay assignments and the actual trip logic must
   be reviewed by the user.
@@ -298,7 +304,8 @@ specified simultaneous loads.
 
 - The provided layouts retain assigned sample currents for breakers and
   motor-operated switches. These values are not manufacturer ratings.
-- Both trip coils are assigned together in the Primary trip stage at the breaker's DC voltage.
+- Both trip coils are assigned together in the Primary trip stage; Trip Coil 1
+  is on DC 1 and Trip Coil 2 on DC 2.
   Closing, motor inrush and motor running are separate stages.
 - Devices without a suggested zone have separate Manual operating scenarios;
   these do not assert additional protection zones.

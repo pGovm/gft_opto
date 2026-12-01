@@ -69,7 +69,7 @@ class ExportedNetlistMatchesZonesTests(QuietDialogs):
             try:
                 zones = copy.deepcopy(window.protection_zones)
                 gui = evaluate_zones(window._protection_netlist(), zones)
-                exported = window._build_current_netlist()
+                exported = build_netlist(window.workspace_scene, "Export")
                 api = evaluate_netlist(exported, zones)
                 with self.subTest(layout=path.name):
                     self.assertEqual(json.dumps(api, sort_keys=True), json.dumps(gui, sort_keys=True))
@@ -155,7 +155,7 @@ class CommandLineTests(unittest.TestCase):
         run = self.run_cli(self.layout)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("COMPLETE", run.stdout)
-        self.assertIn("DC 1: 25 A", run.stdout)
+        self.assertIn("DC 1 (125 V): 25 A", run.stdout)
         for suffix in (".json", ".csv"):
             result = self.folder / f"demo_results{suffix}"
             self.assertTrue(result.exists(), result)
@@ -207,8 +207,8 @@ class CommandLineTests(unittest.TestCase):
         netlist = self.exported_netlist()
         run = self.run_cli(netlist, "--zones", self.layout)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("DC 1: 25 A", run.stdout)
-        self.assertIn("DC 2: 20 A", run.stdout)
+        self.assertIn("DC 1 (125 V): 25 A", run.stdout)
+        self.assertIn("DC 2 (125 V): 20 A", run.stdout)
         from_netlist = json.loads((self.folder / "demo_netlist_results.json").read_text(encoding="utf-8"))
         self.assertEqual(self.run_cli(self.layout).returncode, 0)
         from_layout = json.loads((self.folder / "demo_results.json").read_text(encoding="utf-8"))

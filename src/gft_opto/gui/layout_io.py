@@ -99,10 +99,10 @@ def validate_properties(props, *, symbol=None):
     for key in ("trip_coil_1_supply", "trip_coil_2_supply", "close_coil_supply", "motor_supply"):
         if key in props and (not isinstance(props[key], str) or not props[key].strip()):
             raise ValueError(messages.LAYOUT_IO_A_DC_SUPPLY_IS_REQUIRED_FOR.format(key))
-    for key in ("trip_coil_1_a", "trip_coil_2_a", "close_coil_a", "motor_inrush_a", "motor_run_a", "rating_kv", "dc_supply_voltage_v"):
+    for key in ("trip_coil_1_a", "trip_coil_2_a", "close_coil_a", "motor_inrush_a", "motor_run_a", "rating_kv"):
         if key in props:
             value = _number(props[key])
-            if value < 0 or (key in {"rating_kv", "dc_supply_voltage_v"} and value == 0):
+            if value < 0 or (key == "rating_kv" and value == 0):
                 raise ValueError(messages.LAYOUT_IO_INVALID_VALUE_FOR.format(key))
 
 

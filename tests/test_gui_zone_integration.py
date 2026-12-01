@@ -356,14 +356,6 @@ class GuiZoneIntegration(unittest.TestCase):
         row.stage.lineEdit().end(False)
         QTest.keyClick(row.stage, Qt.Key.Key_Backspace)
         self.assertEqual(row.stage.currentText(), "Primary trip")
-        supply = row.supply
-        self.assertFalse(supply.isReadOnly())
-        QTest.mouseClick(supply, Qt.MouseButton.LeftButton)
-        self.assertIs(self.app.focusWidget(), supply)
-        supply.setText("DC 1X")
-        supply.setCursorPosition(4)
-        QTest.keyClick(supply, Qt.Key.Key_Delete)
-        self.assertEqual(supply.text(), "DC 1")
         self.assertEqual(dialog.actions.rowCount(), rows)
 
     def test_delete_button_confirms_selected_load_and_preserves_cancelled_row(self):
@@ -731,104 +723,6 @@ class GuiZoneIntegration(unittest.TestCase):
             self.assertTrue(w._confirm_discard())
         prompt.assert_not_called()
 
-    def test_breaker_dc_voltage_edits_persist_undo_and_appear_in_reports(self):
-        _, _, breaker, ground, *_ = self.example()
-        w = self.window
-        w._on_run_evaluation_clicked()
-        self.assertEqual(w.last_result["peak_current_A"], 12)
-        breaker.setSelected(True)
-        w._on_selection_changed()
-        field = w.breaker_fields["dc_supply_voltage_v"]
-        self.assertEqual(field.text(), "125")
-        field.setText("48")
-        field.editingFinished.emit()
-        self.assertEqual(breaker.properties["dc_supply_voltage_v"], 48)
-        self.assertIsNone(w.last_result)
-        w.undo_stack.undo()
-        self.assertEqual(field.text(), "125")
-        w.undo_stack.redo()
-        self.assertEqual(field.text(), "48")
-        w._on_run_evaluation_clicked()
-        self.assertFalse(w._zone_report["complete"])
-        self.approve(w.protection_zones[0])
-        w._on_run_evaluation_clicked()
-        self.assertEqual(w.last_result["peak_current_A"], 12)
-        self.assertEqual(w._zone_report["breaker_dc_voltages"][0]["voltage_V"], 48)
-        self.assertIn("48 V DC supply", w.output_box.toPlainText())
-        with patch.object(w, "_save_html_as_pdf") as save:
-            w._on_save_results_clicked()
-        self.assertIn("48 V DC", save.call_args.args[2])
-        path = Path(self.temp.name) / "breaker-voltage.json"
-        self.assertTrue(w.save_layout(path))
-        self.assertTrue(w.open_layout(path))
-        restored = next(i for i in w.workspace_scene.items()
-                        if isinstance(i, CircuitBreakerItem))
-        restored.setSelected(True)
-        self.assertEqual(field.text(), "48")
-        w.workspace_scene.clearSelection()
-        next(i for i in w.workspace_scene.items() if isinstance(i, GroundItem)).setSelected(True)
-        self.assertTrue(field.isHidden())
-
-    def test_operating_load_uses_workspace_voltage_and_serializes_numeric_device_voltage(self):
-        _, _, breaker, *_ = self.example()
-        w = self.window
-        breaker.setSelected(True)
-        field = w.breaker_fields["dc_supply_voltage_v"]
-        field.setText("48")
-        field.editingFinished.emit()
-        dialog = self.dialog()
-        row = dialog.load_rows[0]
-        self.assertEqual(row.supply.text(), "48 V")
-        self.assertTrue(row.supply.isReadOnly())
-        dialog.capture()
-        self.assertNotIn("supply", dialog.zones[0]["actions"][0])
-        from gft_opto.logic.protection_study import evaluate_zones
-        report = evaluate_zones(dialog.netlist, dialog.zones)
-        self.assertEqual(report["zones"][0]["scenarios"][0]["supplies"], {"48 V DC": 12})
-        dialog.components[breaker.instance_id]["properties"]["close_coil_supply"] = "DC 2"
-        row.load.setCurrentIndex(row.load.findData("close_coil_a"))
-        self.assertEqual(row.supply.text(), "48 V")
-        row.equipment.setCurrentIndex(row.equipment.findData(""))
-        self.assertEqual(row.supply.text(), "48")
-        self.assertFalse(row.supply.isReadOnly())
-        dialog.capture()
-        self.assertEqual(dialog.zones[0]["actions"][0]["dc_voltage_v"], 48)
-        row.equipment.setCurrentIndex(row.equipment.findData(breaker.instance_id))
-        self.assertEqual(row.supply.text(), "48 V")
-
-    def test_other_load_voltage_is_editable_and_saved_as_a_number(self):
-        self.example()
-        dialog = self.dialog()
-        dialog.add_action()
-        row = dialog.load_rows[-1]
-        row.equipment.setCurrentIndex(1)
-        row.current.setValue(6)
-        self.assertFalse(row.supply.isReadOnly())
-        row.supply.setText("24")
-        dialog.capture()
-        saved = dialog.zones[0]["actions"][-1]
-        self.assertEqual(saved["dc_voltage_v"], 24)
-        self.assertNotIn("supply", saved)
-        self.assertEqual(saved["custom_load"]["amps"], 6)
-        self.assertFalse(any(key.endswith("_supply") for key in self.window.breaker_fields))
-        self.assertEqual(self.window._layout_data()["dc_grouping"], "voltage")
-        self.assertEqual(self.window._build_current_netlist()["dc_grouping"], "voltage")
-
-    def test_invalid_breaker_dc_voltages_do_not_change_equipment(self):
-        _, _, breaker, *_ = self.example()
-        w = self.window
-        breaker.setSelected(True)
-        field = w.breaker_fields["dc_supply_voltage_v"]
-        original = copy.deepcopy(breaker.properties)
-        count = w.undo_stack.count()
-        for text in ("", "0", "-48", "nan", "inf", "bad"):
-            with self.subTest(text=text):
-                field.setText(text)
-                field.editingFinished.emit()
-                self.assertEqual(breaker.properties, original)
-                self.assertEqual(w.undo_stack.count(), count)
-                self.assertEqual(field.text(), "125")
-
     def test_export_after_view_changes_keeps_the_evaluated_study(self):
         self.example()
         w = self.window
@@ -890,8 +784,8 @@ class GuiZoneIntegration(unittest.TestCase):
         self.window._on_run_evaluation_clicked()
         report = self.window._zone_report
         self.assertTrue(report["complete"], self.window.output_box.toPlainText())
-        self.assertEqual(report["supply_peaks"]["125 V DC"]["peak_current_A"], 20)
-        self.assertEqual(set(report["supply_peaks"]), {"125 V DC"})
+        self.assertEqual(report["supply_peaks"]["DC 1"]["peak_current_A"], 20)
+        self.assertEqual(report["supply_peaks"]["DC 2"]["peak_current_A"], 18)
         self.assertEqual(self.window.last_result["peak_current_A"], 20)
         self.assertEqual(len(report["zones"][0]["scenarios"]), 3)
 
@@ -1026,20 +920,26 @@ class GuiZoneIntegration(unittest.TestCase):
         self.window._on_run_evaluation_clicked()
         self.assertEqual(self.window.last_result["protection_analysis"]["supply_peaks"], {})
 
-    def test_legacy_supply_names_are_ignored_by_voltage_grouping(self):
+    def test_conflicting_legacy_supplies_remain_unresolved_in_draft(self):
         _, _, breaker, _, _, zone = self.example()
-        zone["actions"][0]["supply"] = "Legacy Battery"
+        zone["actions"].append(copy.deepcopy(zone["actions"][0]))
+        zone["actions"][0]["supply"] = "A"
+        zone["actions"][1]["supply"] = "B"
         self.approve(zone)
         dialog = self.dialog()
-        self.assertTrue(dialog.confirmed.isChecked())
+        self.assertFalse(dialog.confirmed.isChecked())
         self.assertNotIn("trip_coil_1_supply", dialog.components[breaker.instance_id]["properties"])
         dialog.capture()
-        self.assertNotIn("supply", dialog.zones[0]["actions"][0])
-        dialog.accept()
+        self.assertEqual({a["supply"] for a in dialog.zones[0]["actions"]}, {"A", "B"})
+        dialog.accept()  # A draft may be saved without inventing a supply.
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
-        from gft_opto.logic.protection_study import evaluate_zones
-        report = evaluate_zones(dialog.netlist, dialog.zones)
-        self.assertEqual(report["supply_peaks"]["125 V DC"]["peak_current_A"], 12)
+        with patch("gft_opto.gui.substation_gui.ZoneDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            self.window._configure_protection_zones()
+        self.assertNotIn("trip_coil_1_supply", breaker.properties)
+        self.assertEqual(self.window.last_result["protection_analysis"]["supply_peaks"], {})
+        path = Path(self.temp.name) / "draft-supplies.json"
+        self.assertTrue(self.window.save_layout(path))
 
     def test_draft_legacy_quantity_is_retained_until_operation_review(self):
         _, _, _, _, _, zone = self.example()

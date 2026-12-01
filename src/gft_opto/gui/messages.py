@@ -220,5 +220,19 @@ MOMENTARY_CALC2_NO_ZONES_IN_FILE = (
 MOMENTARY_CALC2_ZONES_FILE_INVALID = (
     "{0} must be a saved layout with protection zones, or a JSON list of zones."
 )
-BREAKER_SETTINGS_INVALID_DC_VOLTAGE = "DC supply voltage must be a finite number greater than zero."
-PROTECTION_STUDY_CONFLICTING_DC_VOLTAGES = "DC supply {0} has conflicting breaker voltage settings ({1} V). Use consistent voltages or assign separate DC supply names."
+DC_SUPPLIES_INVALID_LIST = "DC supplies must be a list, each with a name and a voltage."
+DC_SUPPLIES_NONE = "Define at least one DC supply."
+DC_SUPPLIES_NAME_REQUIRED = "Every DC supply needs a name."
+DC_SUPPLIES_DUPLICATE_NAME = (
+    "More than one DC supply is named {0}. Give each supply its own name; "
+    "names that differ only in capitals or spaces count as the same."
+)
+DC_SUPPLIES_INVALID_VOLTAGE = "{0}: the voltage must be a number greater than 0 and at most {1:g} V."
+DC_SUPPLIES_UNDEFINED = (
+    "DC supply {0} is not in the list of DC supplies. Add it under "
+    "Analysis > DC Supplies, or choose a supply from the list."
+)
+DC_SUPPLIES_IN_USE = (
+    "{0} is still used by {1}. Choose another supply for these loads before removing it."
+)
+DC_SUPPLIES_LAST = "The layout needs at least one DC supply."

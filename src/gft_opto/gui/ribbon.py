@@ -179,8 +179,9 @@ def populate_ribbon(window):
     validation = RibbonGroup(analysis, "Connectivity")
     window.check_btn = validation.add_action(window.validate_action, 0, icon.SP_DialogApplyButton)
     study = RibbonGroup(analysis, "Protection study")
-    window.zone_setup_btn = study.add_action(window.configure_zones_action, 0, icon.SP_FileDialogListView)
-    window.run_btn = study.add_action(window.evaluate_action, 1, icon.SP_MediaPlay)
+    window.dc_supplies_btn = study.add_action(window.dc_supplies_action, 0, icon.SP_DriveHDIcon)
+    window.zone_setup_btn = study.add_action(window.configure_zones_action, 1, icon.SP_FileDialogListView)
+    window.run_btn = study.add_action(window.evaluate_action, 2, icon.SP_MediaPlay)
     results = RibbonGroup(analysis, "Results")
     window.expand_analysis_btn = results.add_action(window.expand_analysis_action, 0, icon.SP_TitleBarMaxButton)
     # Keep every command reachable at narrow widths. Reserve scrollbar height

@@ -5,6 +5,7 @@ import time
 from PySide6.QtWidgets import QDialog, QPushButton, QTextEdit, QVBoxLayout
 from gft_opto.gui import messages
 from gft_opto.logic.protection_study import evaluate_zones, propose_zones
+from gft_opto.logic.dc_supplies import supply_label, supply_list_text
 
 STUDY_TITLE = "Momentary DC protection-zone study: "
 
@@ -84,13 +85,9 @@ class EvaluationViewMixin:
             lines = [STUDY_TITLE + netlist["system_name"],
                 "COMPLETE" if report["complete"] else messages.SUBSTATION_GUI4_INCOMPLETE_CONFIGURE_REVIEW_FLAGGED_ZONES_PARTIAL_TOTALS_ARE_NOT,
                 "Each configured zone is a separate fault event. Same-stage loads are simultaneous; other stages are separate.",
-                "DC voltage groups are reported separately. No battery amp-hour calculation.", ""]
+                "DC supplies are reported separately. No battery amp-hour calculation.",
+                supply_list_text(report), ""]
             all_loads, warnings = [], list(report["warnings"])
-            for row in report.get("breaker_dc_voltages", []):
-                if row["voltage_V"] is not None:
-                    lines.append(f"{row['name']}: {row['voltage_V']:g} V DC supply")
-            if report.get("breaker_dc_voltages"):
-                lines.extend(["Currents must be rated for the stated voltage; voltage changes do not rescale currents.", ""])
             lines.extend(messages.SUBSTATION_GUI4_REVIEW_WARNING.format(warning) for warning in warnings)
             for zone in report["zones"]:
                 members = ", ".join(zone.get("members", [])) or "No members"
@@ -125,10 +122,10 @@ class EvaluationViewMixin:
                 relation = "enclosed" if region["enclosed_by"] else "outermost"
                 lines.append(f"  {region['name']} ({relation}; {len(region['connections'])} conductors)")
             lines.append("")
-            lines.append("Peak per DC voltage group among confirmed, complete configured zones:")
-            lines.append("Loads at the same voltage are grouped together, including separate batteries at that voltage.")
+            lines.append("Peak per supply among confirmed, complete configured zones:")
             for supply, peak in report["supply_peaks"].items():
-                lines.append(f"  {supply}: {peak['peak_current_A']:g} A — {peak['zone']} / {peak['stage']}")
+                lines.append(f"  {supply_label(supply, report['dc_supplies'])}: "
+                             f"{peak['peak_current_A']:g} A — {peak['zone']} / {peak['stage']}")
             if not report["supply_peaks"]:
                 lines.append(messages.SUBSTATION_GUI4_NOT_AVAILABLE_UNTIL_ZONE_ASSIGNMENTS_AND_CURRENTS_ARE_COMPLETE)
             worst_supply = max(report["supply_peaks"],

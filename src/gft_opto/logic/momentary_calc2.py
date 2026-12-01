@@ -415,7 +415,8 @@ def results_paths(path, output_dir=None) -> tuple:
     return folder / f"{stem}_results.json", folder / f"{stem}_results.csv"
 
 
-RESULTS_CSV_COLUMNS = ("zone", "stage", "supply", "current_A", "zone_complete", "study_complete")
+RESULTS_CSV_COLUMNS = ("zone", "stage", "supply", "supply_voltage_V", "current_A",
+                       "zone_complete", "study_complete")
 
 
 def write_results_csv(report, path, *, excel=False):
@@ -428,11 +429,12 @@ def write_results_csv(report, path, *, excel=False):
     with Path(path).open("w", encoding="utf-8-sig" if excel else "utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(RESULTS_CSV_COLUMNS)
+        voltages = {entry["name"]: entry["voltage_V"] for entry in report.get("dc_supplies", [])}
         for zone in report["zones"]:
             for scenario in zone["scenarios"]:
                 for supply, amps in scenario["supplies"].items():
-                    writer.writerow([zone["name"], scenario["stage"], supply, amps,
-                                     zone["complete"], report["complete"]])
+                    writer.writerow([zone["name"], scenario["stage"], supply, voltages.get(supply, ""),
+                                     amps, zone["complete"], report["complete"]])
 
 
 def run_from_netlist_file(path, zones_path=None, output_dir=None):
@@ -457,8 +459,10 @@ def run_from_netlist_file(path, zones_path=None, output_dir=None):
         json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     write_results_csv(report, csv_path)
     print("COMPLETE" if report["complete"] else "INCOMPLETE - provisional stage totals only")
+    voltages = {entry["name"]: entry["voltage_V"] for entry in report.get("dc_supplies", [])}
     for supply, peak in report["supply_peaks"].items():
-        print(f"{supply}: {peak['peak_current_A']:g} A - {peak['zone']} / {peak['stage']}")
+        voltage = f" ({voltages[supply]:g} V)" if supply in voltages else ""
+        print(f"{supply}{voltage}: {peak['peak_current_A']:g} A - {peak['zone']} / {peak['stage']}")
     for result in (json_path, csv_path):
         print(f"{'Replaced' if result in replaced else 'Saved'} {result}")
     return report

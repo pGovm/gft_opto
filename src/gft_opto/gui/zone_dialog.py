@@ -19,10 +19,15 @@ from gft_opto.logic.protection_study import (
     LOADS, STAGES, kind, propose_zones, validate_zones, topology_signature,
     configuration_signature, analyze_topology, evaluate_zones, is_transfer_bus,
 )
-from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action
+from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action, SUPPLY_KEYS
+from gft_opto.logic.dc_supplies import default_supply_name, supplies_for, supply_label
 from gft_opto.logic.momentary_calc2 import MAX_DEVICE_CURRENT_A
 from gft_opto.gui.theme import SCROLLBAR_STYLE
 from gft_opto.gui.operating_loads import OperatingLoadRow
+
+
+BREAKER_SUPPLY_TIP = "Set in the selected breaker's properties"
+OTHER_SUPPLY_TIP = "DC supply for this load. Supplies are listed under Analysis > DC Supplies."
 
 
 class _SelectedLoadHeader(QHeaderView):
@@ -48,7 +53,6 @@ class ZoneDialog(QDialog):
         self.setWindowTitle("Protection Zones and Momentary Loads")
         self.resize(1050, 750)
         self.netlist = copy.deepcopy(netlist)
-        self.netlist["dc_grouping"] = "voltage"
         netlist = self.netlist
         validate_zones(zones)
         self.zones = copy.deepcopy(zones)
@@ -64,6 +68,19 @@ class ZoneDialog(QDialog):
         self.active = -1
         self.loading = False
         self.components = {c["id"]: c for c in netlist["components"]}
+        self.supplies = supplies_for(netlist, self.zones)
+        self.default_supply = default_supply_name(netlist)
+        conflicts = set()
+        for ident, component in self.components.items():
+            if kind(component) == "breaker":
+                for supply_key in set(SUPPLY_KEYS.values()):
+                    old_sources = {a["supply"] for z in zones for a in z["actions"]
+                        if a["component"] == ident and SUPPLY_KEYS[a["load"]] == supply_key and a.get("supply")}
+                    if supply_key not in component.get("properties", {}) and len(old_sources) > 1:
+                        conflicts.add(ident)
+        for zone in self.zones:
+            if any(a["component"] in conflicts for a in zone["actions"]):
+                zone["confirmed"] = False
         self.legacy_single_pole = {ident for ident, component in self.components.items()
             if kind(component) == "breaker" and "coil_current_basis" not in component.get("properties", {})
             and any(a["component"] == ident and a.get("units") == 3
@@ -71,21 +88,27 @@ class ZoneDialog(QDialog):
                     for z in zones for a in z["actions"])}
         for component in self.components.values():
             if kind(component) == "breaker":
-                # Preserve mechanism defaults without introducing legacy supply names.
+                # An unresolved legacy supply is a draft problem, not a new
+                # equipment property. Keep it absent until the user selects it.
                 component.setdefault("properties", {}).update({
-                    key: value for key, value in breaker_settings(component, self.zones).items()
-                    if value != "" and not key.endswith("_supply")
+                    key: value for key, value in breaker_settings(
+                        component, self.zones, self.default_supply).items()
+                    if value != ""
                 })
         outer = QVBoxLayout(self)
         self.guidance = QLabel(
             "Detected zones are proposals. Confirm CTs used by each protection scheme and its actual trip actions.\n"
             "Rows with the same stage operate simultaneously; different stages are evaluated separately.\n"
-            "Set current basis, mechanisms, pole count and DC voltage in the selected breaker's properties.\n"
-            "Choose one-pole or all-pole operation here; voltage and multiplier come from the breaker.\n"
+            "Set current basis, mechanisms, pole count and coil DC supplies in the selected breaker's properties.\n"
+            "Choose one-pole or all-pole operation here; supply and multiplier are calculated from the breaker.\n"
+            "Other equipment and Other loads choose a supply here. Supplies are listed under Analysis > DC Supplies.\n"
             "Nearby breakers are suggestions only and are not assigned as operating loads.\n"
             "Detected regions include wire-only and overlapping candidates; selecting one does not confirm operating loads."
         )
         self.guidance.setWordWrap(True)
+        if conflicts:
+            self.guidance.setText(self.guidance.text() + messages.ZONE_DIALOG_LEGACY_SUPPLY_CONFLICTS.format(", ".join(sorted(conflicts)))
+                + messages.ZONE_DIALOG_REVIEW_THESE_BREAKER_S_SUPPLY_SETTINGS_BEFORE_CONFIRMING)
         self._base_guidance = self.guidance.text()
         body = QHBoxLayout()
         outer.addLayout(body, 1)
@@ -168,7 +191,7 @@ class ZoneDialog(QDialog):
         self._load_cell_anchor = None
         self.actions = QTableWidget(0, 6)
         self.actions.setVerticalHeader(_SelectedLoadHeader(self.actions))
-        self.actions.setHorizontalHeaderLabels(["Equipment", "Load", "Stage", "DC voltage (V)", "Operation", "Multiplier"])
+        self.actions.setHorizontalHeaderLabels(["Equipment", "Load", "Stage", "DC supply", "Operation", "Multiplier"])
         self.actions.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.actions.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
         # Delete or Backspace removes the selected load rows. Text fields in the
@@ -393,7 +416,7 @@ class ZoneDialog(QDialog):
     def capture(self):
         if not 0 <= self.active < len(self.zones):
             return
-        actions = [row.to_action(self.components, self.zones) for row in self.load_rows]
+        actions = [row.to_action(self.components, self.zones, self.default_supply) for row in self.load_rows]
         self.zones[self.active].update(name=self.name.text().strip(), kind=self.zone_kind.currentText(),
             seed=self.seed.currentData() or "", confirmed=self.confirmed.isChecked(), actions=actions,
             boundary_cts=[self.cts.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.cts.count())
@@ -513,8 +536,9 @@ class ZoneDialog(QDialog):
         stage.setEditable(True)
         stage.addItems(STAGES)
         stage.setCurrentText(action["stage"])
-        supply = QLineEdit(f"{action.get('dc_voltage_v', self.netlist.get('voltage_V', 125.0)):g}")
-        supply.setToolTip("Enter the nominal DC voltage. Loads at the same voltage are grouped together.")
+        supply = QComboBox()
+        self._fill_supplies(supply, str(action.get("supply") or "").strip() or self.default_supply)
+        supply.setToolTip(OTHER_SUPPLY_TIP)
         operation = QComboBox()
         for title, value in (("All poles", "all_poles"), ("One pole", "one_pole"), ("Whole device", "device")):
             operation.addItem(title, value)
@@ -562,7 +586,7 @@ class ZoneDialog(QDialog):
         for combo in (equipment, load, operation):
             combo.currentIndexChanged.connect(update_row)
         stage.currentTextChanged.connect(self.unconfirm)
-        supply.textEdited.connect(self.unconfirm)
+        supply.currentIndexChanged.connect(self.unconfirm)
         other_amps.valueChanged.connect(self.unconfirm)
         update_row()
         self.unconfirm()
@@ -638,12 +662,8 @@ class ZoneDialog(QDialog):
     def _update_action_preview(self, equipment, load, operation, supply, multiplier):
         component = self.components.get(equipment.currentData())
         is_breaker = component is not None and kind(component) == "breaker"
-        previous_voltage = supply.property("breakerVoltage")
-        if not is_breaker and previous_voltage is not None:
-            supply.setText(f"{previous_voltage:g}")
-            supply.setProperty("breakerVoltage", None)
-            supply.setToolTip("Enter the nominal DC voltage. Loads at the same voltage are grouped together.")
-        supply.setReadOnly(is_breaker)
+        supply.setEnabled(not is_breaker)
+        supply.setToolTip(BREAKER_SUPPLY_TIP if is_breaker else OTHER_SUPPLY_TIP)
         motor = load.currentData().startswith("motor_")
         operation.blockSignals(True)
         if (motor or not is_breaker) and operation.currentData() != "legacy":
@@ -657,15 +677,13 @@ class ZoneDialog(QDialog):
         operation.blockSignals(False)
         try:
             if is_breaker:
-                settings = breaker_settings(component, self.zones)
-                voltage = settings["dc_supply_voltage_v"]
-                supply.setProperty("breakerVoltage", voltage)
-                supply.setText(f"{voltage:g} V")
-                supply.setToolTip(
-                    "Nominal voltage from the selected breaker's properties. "
-                    "Changing voltage does not rescale the entered current.")
+                supply.blockSignals(True)
+                self._fill_supplies(supply, breaker_settings(
+                    component, self.zones, self.default_supply)[SUPPLY_KEYS[load.currentData()]])
+                supply.blockSignals(False)
                 source, units = resolve_breaker_action(component,
-                    {"load": load.currentData(), "operation": operation.currentData()}, self.zones, by_voltage=True)
+                    {"load": load.currentData(), "operation": operation.currentData()},
+                    self.zones, self.default_supply)
             else:
                 if operation.currentData() == "legacy":
                     raise ValueError(messages.ZONE_DIALOG_REVIEW_THE_LEGACY_MULTIPLIER_AND_SELECT_WHOLE_DEVICE)
@@ -675,6 +693,15 @@ class ZoneDialog(QDialog):
         except ValueError as error:
             multiplier.setText("Review")
             multiplier.setToolTip(str(error))
+
+    def _fill_supplies(self, combo, current):
+        """List the defined supplies, plus ``current`` if it is not one of them."""
+        combo.clear()
+        for entry in self.supplies:
+            combo.addItem(supply_label(entry["name"], self.supplies), entry["name"])
+        if current and combo.findData(current) < 0:
+            combo.addItem(f"{current} (not in DC Supplies)", current)
+        combo.setCurrentIndex(combo.findData(current) if current else -1)
 
     def remove_action(self):
         self._confirm_delete_loads(self._selected_load_rows())

@@ -22,7 +22,8 @@ from typing import Any
 from gft_opto.logic.momentary_calc2 import (
     Load, Scenario, NETLIST_PROPERTY_LOAD_MAP, MAX_DEVICE_CURRENT_A, format_amps,
 )
-from gft_opto.logic.breaker_settings import resolve_breaker_action, breaker_settings, voltage_supply, SETTING_KEYS
+from gft_opto.logic.breaker_settings import resolve_breaker_action, breaker_settings, SETTING_KEYS
+from gft_opto.logic.dc_supplies import default_supply_name, supplies_for
 from gft_opto.logic.protection_zones import (
     Zone, connection_key, identify_zones, generate_composite_zones,
     find_enclosed_zones, zone_signature, is_open_switch,
@@ -259,16 +260,9 @@ def topology_signature(netlist: dict) -> str:
         "connections": sorted({connection_key(w) for w in graph.wires}, key=lambda x: json.dumps(x)),
         # Supply and mechanism settings affect approved quantities/assignments,
         # unlike entered current magnitudes. Region identities remain unchanged.
-        # Omitting the default preserves review signatures from older 125 V layouts.
-        "breaker_settings": sorted((i, {key: value for key, value in breaker_settings(c).items()
-                                       if key != "dc_supply_voltage_v" or value != 125.0})
+        "breaker_settings": sorted((i, breaker_settings(c, default_supply=default_supply_name(netlist)))
                                    for i, c in graph.records.items() if kind(c) == "breaker"),
     }
-    if netlist.get("dc_grouping") == "voltage":
-        payload["dc_grouping"] = "voltage"
-        payload["breaker_settings"] = [(ident, {key: value for key, value in settings.items()
-                                                if not key.endswith("_supply")})
-                                       for ident, settings in payload["breaker_settings"]]
     return "ct-study-v3:" + _digest(payload)
 
 
@@ -351,8 +345,6 @@ def validate_zones(zones: list[dict]) -> None:
                     raise ValueError("Other load current must be a finite, nonnegative number.")
             if not isinstance(action.get("load"), str) or action["load"] not in LOADS:
                 raise ValueError(messages.PROTECTION_STUDY_UNKNOWN_LOAD_PROPERTY.format(ident))
-            if "dc_voltage_v" in action:
-                voltage_supply(action["dc_voltage_v"])
             # Draft rows may be blank, but cannot produce a complete result.
             _text(action.get("stage"), "Action stage", empty=True)
             if "operation" in action:
@@ -836,23 +828,22 @@ def evaluate_zones(netlist: dict, zones: list[dict]) -> dict:
     zones = [zone for zone in zones if not (zone["kind"] == "Bus"
              and is_transfer_bus(graph.records.get(zone["seed"], {})))]
     original_zones = {zone["id"]: zone for zone in zones}
-    by_voltage = netlist.get("dc_grouping") == "voltage"
+    configured = zones
+    default_supply = default_supply_name(netlist)
     resolved = copy.deepcopy(zones)
     for zone in resolved:
         for action in zone["actions"]:
             if "custom_load" in action:
-                action.update(supply="DC 1", units=1, operation="device")
-                if by_voltage:
-                    try:
-                        action["supply"] = voltage_supply(action.get("dc_voltage_v", netlist.get("voltage_V", 125.0)))
-                    except ValueError as error:
-                        action["_resolution_error"] = str(error)
+                # Other loads saved before they had a supply choice use the default (DC 1).
+                action.update(supply=str(action.get("supply") or "").strip() or default_supply,
+                              units=1, operation="device")
                 continue
             component = graph.records.get(action["component"])
             if component is not None and kind(component) == "breaker" and (
-                    by_voltage or "operation" in action or any(key in component.get("properties", {}) for key in SETTING_KEYS)):
+                    "operation" in action or any(key in component.get("properties", {}) for key in SETTING_KEYS)):
                 try:
-                    action["supply"], action["units"] = resolve_breaker_action(component, action, zones, by_voltage=by_voltage)
+                    action["supply"], action["units"] = resolve_breaker_action(
+                        component, action, zones, default_supply)
                 except ValueError as error:
                     action["_resolution_error"] = str(error)
             elif "operation" in action:
@@ -860,11 +851,6 @@ def evaluate_zones(netlist: dict, zones: list[dict]) -> dict:
                 action["units"] = 1
                 if action["operation"] not in ("device", "all_poles"):
                     action["_resolution_error"] = messages.PROTECTION_STUDY_REVIEW_THIS_DEVICE_S_OPERATING_ACTION
-            if by_voltage and (component is None or kind(component) != "breaker"):
-                try:
-                    action["supply"] = voltage_supply(action.get("dc_voltage_v", netlist.get("voltage_V", 125.0)))
-                except ValueError as error:
-                    action["_resolution_error"] = str(error)
     zones = resolved
     voltage = netlist.get("voltage_V", 125.0)
     try:
@@ -874,42 +860,25 @@ def evaluate_zones(netlist: dict, zones: list[dict]) -> dict:
         valid_voltage = False
     if not valid_voltage:
         raise ValueError(messages.PROTECTION_STUDY_DC_VOLTAGE_MUST_BE_A_FINITE_POSITIVE_NUMBER)
+    # Totals are per named supply. A name the list does not define is flagged
+    # rather than becoming a supply of its own.
+    supplies = supplies_for(netlist, configured)
+    defined = {entry["name"] for entry in supplies}
+    for zone in zones:
+        for action in zone["actions"]:
+            name = str(action.get("supply") or "").strip()
+            if "_resolution_error" not in action and name and name not in defined:
+                action["_resolution_error"] = messages.DC_SUPPLIES_UNDEFINED.format(name)
     current_signature = topology_signature(netlist)
     cache = _StudyCache(netlist, graph)
     report = {"complete": False, "zones": [], "warnings": [], "supply_peaks": {},
-              "topology_regions": topology_records(cache.primary())}
-    if by_voltage:
-        report["dc_grouping"] = "voltage"
-    report["breaker_dc_voltages"] = []
-    for ident, component in sorted(graph.records.items()):
-        if kind(component) != "breaker":
-            continue
-        breaker_voltage = breaker_settings(component)["dc_supply_voltage_v"]
-        try:
-            valid = (not isinstance(breaker_voltage, bool) and isinstance(breaker_voltage, (int, float))
-                     and math.isfinite(breaker_voltage) and breaker_voltage > 0)
-        except OverflowError:
-            valid = False
-        if not valid:
-            report["warnings"].append(f"{component.get('label') or ident}: "
-                                      + messages.BREAKER_SETTINGS_INVALID_DC_VOLTAGE)
-        report["breaker_dc_voltages"].append({"component": ident,
-            "name": component.get("label") or ident, "voltage_V": breaker_voltage if valid else None})
+              "topology_regions": topology_records(cache.primary()), "dc_supplies": supplies}
     # A motor is one physical load even though inrush/run have different fields.
     assignments = defaultdict(lambda: defaultdict(set))
-    supply_voltages = defaultdict(set)
-    breaker_voltages = {row["component"]: row["voltage_V"] for row in report["breaker_dc_voltages"]}
     for zone in zones:
         for action in zone["actions"]:
             if "_resolution_error" not in action and action["component"] and action["supply"].strip():
                 assignments[_physical_key(action)][action["supply"].strip()].add(zone["id"])
-                breaker_voltage = breaker_voltages.get(action["component"])
-                if breaker_voltage is not None:
-                    supply_voltages[action["supply"].strip()].add(breaker_voltage)
-    for supply, voltages in sorted(supply_voltages.items()):
-        if len(voltages) > 1:
-            report["warnings"].append(messages.PROTECTION_STUDY_CONFLICTING_DC_VOLTAGES.format(
-                supply, ", ".join(f"{v:g}" for v in sorted(voltages))))
     conflicts = defaultdict(list)
     for physical, supplies in assignments.items():
         if len(supplies) > 1:
