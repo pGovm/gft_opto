@@ -1,11 +1,16 @@
 """Calculation and netlist PDF export workflows."""
 import os
 import tempfile
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QPageLayout, QPainter, QTextDocument
+from datetime import datetime
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPageLayout, QPainter, QPainterPath, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QFileDialog, QMessageBox
+from gft_opto import __version__
 from gft_opto.gui import messages
+from gft_opto.gui.theme import ui_font
+from gft_opto.logic.momentary_calc2 import write_results_csv
+from gft_opto.logic.netlist_manager import export_netlist_json
 from gft_opto.gui.symbols import (
     BUILTIN_SYMBOLS, ConnectionItem, OneLineSymbolItem, scene_wire_index,
 )
@@ -78,6 +83,17 @@ class PdfExportMixin:
         margin = max(rect.width(), rect.height()) * 0.02
         return rect.adjusted(-margin, -margin, margin, margin)
 
+    def _report_origin(self):
+        """When, by which version and from which layout file a report was made."""
+        path = getattr(self, "layout_path", None)
+        if not path:
+            source = "an unsaved layout"
+        else:
+            source = Path(path).name
+            if self._document_content(self._layout_data()) != self._document_content(self._saved_snapshot):
+                source += " (with unsaved changes)"
+        return f"Generated {datetime.now():%Y-%m-%d %H:%M} by GFT_Analysis_Tool {__version__} from {source}"
+
     def _on_save_annotated_one_line_pdf(self):
         scene = self.workspace_scene
         rect = self._annotated_drawing_rect()
@@ -117,6 +133,7 @@ class PdfExportMixin:
             item._labels_as_paths = True
             item.refresh_label_placement(wire_index)
 
+        origin = self._report_origin()
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -139,11 +156,17 @@ class PdfExportMixin:
             page_rect = printer.pageRect(QPrinter.Unit.DevicePixel)
             margin = int(min(page_rect.width(), page_rect.height()) * 0.035)
             area = QRectF(page_rect.adjusted(margin, margin, -margin, -margin))
+            # Keep a line at the bottom for when and how the PDF was made.
+            footer_px = printer.resolution() * 8 / 72
+            area.setBottom(area.bottom() - footer_px * 2)
             # Scale the drawing to fit and center it on the page.
             scale = min(area.width() / rect.width(), area.height() / rect.height())
             target = QRectF(0, 0, rect.width() * scale, rect.height() * scale)
             target.moveCenter(area.center())
             scene.render(painter, target, rect)
+            painter.resetTransform()
+            _draw_text_as_outlines(painter, origin, footer_px,
+                                   QPointF(area.left(), area.bottom() + footer_px * 1.6), area.width())
             painter.end()
 
             if printer.printerState() == QPrinter.PrinterState.Error or Path(temporary).stat().st_size == 0:
@@ -272,6 +295,7 @@ class PdfExportMixin:
             .complete {{ color: #176b3a; }}
             .incomplete {{ color: #9a4f00; background: #fff3cd; }}
             pre {{ white-space: pre-wrap; font-size: 8.5pt; margin: 0; }}
+            .origin {{ color: #52606d; font-size: 8pt; }}
           </style>
         </head>
 
@@ -279,6 +303,7 @@ class PdfExportMixin:
           <h1>Calculation Results</h1>
           <p><b>{escape(study_status)}</b></p>
           <p><b>System:</b> {escape(str(result.get('scenario_name', 'N/A')))}</p>
+          <p class="origin">{escape(self._report_origin())}</p>
           {voltage_html}
 
           <h2>{'DC Voltage Group Peaks' if report.get('dc_grouping') == 'voltage' else 'Supply Peaks'}</h2>
@@ -362,6 +387,46 @@ class PdfExportMixin:
         return "\n".join(lines)
 
 
+    def _on_save_results_csv(self):
+        """Save each zone's stage currents per DC supply, for use in a spreadsheet."""
+        if (self.last_result is not None
+                and self._evaluation_content(self._layout_data()) != self._evaluation_content(self._evaluated_snapshot)):
+            self._invalidate_results()
+        if self.last_result is None:
+            QMessageBox.information(self, "Save Results CSV", "Run an evaluation first.")
+            return
+        file_path = self._ask_save_path("Save Results CSV", "calculation_results.csv", "CSV Files (*.csv)", ".csv")
+        if not file_path:
+            return
+        try:
+            # Excel reads the byte-order mark, so names with special characters show correctly.
+            write_results_csv(self.last_result.get("protection_analysis") or {"zones": [], "complete": False},
+                              file_path, excel=True)
+        except OSError as error:
+            QMessageBox.critical(self, messages.SUBSTATION_GUI4_SAVE_FAILED,
+                                 f"Could not save {Path(file_path).name}:\n{error}")
+            return
+        self.footer_status_label.setText(f"Results CSV saved: {file_path}")
+
+    def _on_save_netlist_json(self):
+        """Save the drawing's components and connections as a netlist JSON file."""
+        file_path = self._ask_save_path("Export Netlist JSON", "netlist.json", "Netlist JSON Files (*.json)", ".json")
+        if not file_path:
+            return
+        try:
+            export_netlist_json(self._build_current_netlist(), file_path)
+        except OSError as error:
+            QMessageBox.critical(self, messages.SUBSTATION_GUI4_SAVE_FAILED,
+                                 f"Could not save {Path(file_path).name}:\n{error}")
+            return
+        self.footer_status_label.setText(f"Netlist JSON saved: {file_path}")
+
+    def _ask_save_path(self, title, default_name, file_filter, suffix):
+        file_path, _ = QFileDialog.getSaveFileName(self, title, default_name, file_filter)
+        if file_path and not Path(file_path).suffix:
+            file_path += suffix
+        return file_path
+
     def _save_html_as_pdf(
         self, title: str, default_filename: str, html: str, success_message: str
     ):
@@ -441,12 +506,14 @@ class PdfExportMixin:
             th, td {{ border: 1px solid #cbd2d9; padding: 4px; text-align: left; vertical-align: top; }}
             th {{ background: #e8f1ed; }}
             tr {{ page-break-inside: avoid; }}
+            .origin {{ color: #52606d; font-size: 8pt; }}
           </style>
         </head>
         <body>
           <h1>Netlist: {escape(str(netlist.get('project_name', 'Untitled Project')))}</h1>
           <p><b>Schema version:</b> {escape(str(netlist.get('schema_version', 'N/A')))}
             &nbsp; <b>Components:</b> {len(components)}</p>
+          <p class="origin">{escape(self._report_origin())}</p>
           <h2>Components</h2>
           <table>
             <thead><tr>
@@ -461,3 +528,13 @@ class PdfExportMixin:
         self._save_html_as_pdf(
             "Save Netlist PDF", "netlist.pdf", html, "Netlist PDF saved"
         )
+
+
+def _draw_text_as_outlines(painter, text, pixel_size, baseline_left, max_width):
+    """Draw one line of small grey text as shapes, so the PDF needs no embedded font."""
+    font = ui_font(8)
+    font.setPixelSize(max(1, round(pixel_size)))
+    text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideMiddle, max_width)
+    path = QPainterPath()
+    path.addText(baseline_left, font, text)
+    painter.fillPath(path, QBrush(QColor("#52606d")))

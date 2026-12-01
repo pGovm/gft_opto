@@ -81,7 +81,7 @@ uv run gft-opto
 
 | Tab | Commands |
 |---|---|
-| **File** | New (`Ctrl+N`), Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`), Import PDF, Import Netlist, Export Results (calculation PDF or netlist PDF) |
+| **File** | New (`Ctrl+N`), Open (`Ctrl+O`), Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`), Import PDF, Import Netlist, Export Netlist (JSON), Export Results (calculation PDF, annotated one-line PDF, results CSV or netlist PDF), About |
 | **Edit** | Undo, Redo, Copy, Paste, Delete, Rotate 90°, Create Component |
 | **View** | Show Grid, Show PDF, Show Circuit, Show Zones, Snap to Grid, grid opacity, Align to Grid |
 | **Analysis** | Validate, Configure Zones, Run Evaluation, Expand Analysis |
@@ -253,7 +253,14 @@ zones**, then Save.
   Incomplete values are labelled provisional, and supply peaks are withheld.
 - The **calculation PDF** lists each zone's stage totals, review issues and
   loads, and each DC supply's peak current. Draft exports are marked incomplete.
+- The **annotated one-line PDF** is the drawing with its zone outlines, on one page.
+- The **results CSV** has one row per zone, stage and DC supply, ready to open in
+  Excel.
 - The **netlist PDF** is a separate list of components and connections.
+  **Export Netlist** saves the same list as a JSON file that Import Netlist and
+  the command-line calculator can read.
+- Every report states when it was made, by which version of the tool, and from
+  which layout file. **About** on the File tab shows the version.
 - Use the zone selector above the analysis output to show one zone or all.
   Coloured outlines mark each zone; dashed outlines need review.
 - **Validate** checks the drawing's connectivity separately.
