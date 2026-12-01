@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from gft_opto.gui import messages
+from gft_opto.gui.theme import SCROLLBAR_STYLE, readable_palette, ui_font
 from gft_opto.logic.dc_supplies import DEFAULT_VOLTAGE_V, name_key, validate_supplies
 
 # Each name cell remembers the name the supply had when the dialog opened, so
@@ -23,6 +24,29 @@ class DcSuppliesDialog(QDialog):
     def __init__(self, supplies, users, parent=None):
         super().__init__(parent)
         self.setWindowTitle("DC Supplies")
+        self.setFont(ui_font())
+        self.setPalette(readable_palette(self.palette()))
+        self.setStyleSheet("""
+            QDialog { background-color: #f4f6f8; color: #1f2933; }
+            QLabel, QTableWidget, QHeaderView, QLineEdit, QPushButton {
+                font-size: 10pt; font-style: normal;
+            }
+            QLabel { color: #1f2933; background: transparent; }
+            QTableWidget, QLineEdit {
+                background-color: #ffffff; color: #1f2933;
+                selection-background-color: #006a4e; selection-color: #ffffff;
+            }
+            QHeaderView::section, QTableCornerButton::section {
+                background-color: #e8edf2; color: #1f2933;
+                border: 1px solid #cbd2d9; padding: 5px;
+            }
+            QHeaderView { background-color: #e8edf2; color: #1f2933; }
+            QPushButton {
+                background-color: #006a4e; color: #ffffff;
+                border: none; border-radius: 6px; padding: 6px 12px;
+            }
+            QPushButton:disabled { background-color: #d9e2ec; color: #52606d; }
+        """ + SCROLLBAR_STYLE)
         self.resize(460, 340)
         self.users = users
         self.supplies = None
@@ -35,6 +59,7 @@ class DcSuppliesDialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.table = QTableWidget(0, 2)
+        self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setHorizontalHeaderLabels(["Name", "Voltage (V)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
