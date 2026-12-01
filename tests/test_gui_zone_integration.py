@@ -15,8 +15,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QFontDatabase, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QGraphicsPathItem
 
@@ -185,6 +185,43 @@ class GuiZoneIntegration(unittest.TestCase):
         stage = report["zones"][0]["scenarios"][0]
         self.assertEqual(stage["peak_current_A"], 7.25)
         self.assertEqual(stage["loads"][0]["name"], "Panel heater DC")
+
+    def test_wheel_over_load_editors_scrolls_table_without_changing_values(self):
+        self.example()
+        dialog = self.dialog()
+        for _ in range(12):
+            dialog.add_action(copy.deepcopy(dialog.zones[0]["actions"][0]))
+        dialog.resize(1050, 750)
+        self.show_active(dialog)
+        row = dialog.load_rows[0]
+        scrollbar = dialog.actions.verticalScrollBar()
+        self.assertGreater(scrollbar.maximum(), 0)
+
+        def wheel(editor):
+            scrollbar.setValue(0)
+            local = editor.rect().center()
+            event = QWheelEvent(QPointF(local), QPointF(editor.mapToGlobal(local)),
+                QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+            QApplication.sendEvent(editor, event)
+            self.assertGreater(scrollbar.value(), 0)
+
+        for focused in (False, True):
+            for combo in (row.equipment, row.load, row.stage, row.operation):
+                with self.subTest(editor=combo, focused=focused):
+                    combo.setFocus() if focused else dialog.actions.setFocus()
+                    before = combo.currentIndex(), combo.currentText()
+                    dialog.confirmed.setChecked(True)
+                    wheel(combo)
+                    self.assertEqual((combo.currentIndex(), combo.currentText()), before)
+                    self.assertTrue(dialog.confirmed.isChecked())
+        row.equipment.setCurrentIndex(1)
+        row.current.setValue(5)
+        for editor in (row.current, row.current.lineEdit(), row.stage.lineEdit(), row.supply):
+            dialog.confirmed.setChecked(True)
+            wheel(editor)
+            self.assertEqual(row.current.value(), 5)
+            self.assertTrue(dialog.confirmed.isChecked())
 
     def test_load_cell_click_selects_only_that_cell_and_highlights_it(self):
         self.example()

@@ -16,7 +16,7 @@ import functools
 import sys
 import math
 
-from PySide6.QtCore import Qt, QByteArray, QMimeData, QRectF
+from PySide6.QtCore import Qt, QByteArray, QMimeData, QRectF, QEvent
 from PySide6.QtGui import (
     QAction, QColor, QPen, QBrush, QPalette, QPainterPath, QPainterPathStroker, QDrag, QIcon, QImage, QKeySequence, QPixmap, QUndoStack,
 )
@@ -750,6 +750,10 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         properties_scroll.viewport().setPalette(palette)
         properties_scroll.setWidgetResizable(True)
         properties_scroll.setWidget(properties_group)
+        self.properties_scroll = properties_scroll
+        for editor in properties_group.findChildren(QWidget):
+            if isinstance(editor, (QComboBox, QAbstractSpinBox, QLineEdit)):
+                editor.installEventFilter(self)
         properties_scroll.setMinimumHeight(180)
         layout.addWidget(properties_scroll, 3)
         layout.addWidget(analysis_group, 4)
@@ -760,6 +764,12 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         return container
 
     # --- Event handlers -----------------------------------------------------
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and hasattr(self, "properties_scroll"):
+            QApplication.sendEvent(self.properties_scroll.viewport(), event)
+            return True
+        return super().eventFilter(watched, event)
 
     def _on_check_circuit_clicked(self):
         """Report open terminals and short circuits in the drawn one-line."""

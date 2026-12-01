@@ -9,7 +9,7 @@ import uuid
 from PySide6.QtCore import Qt, QEvent, QPoint, QItemSelectionModel
 from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QTableWidget, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView, QDoubleSpinBox,
     QTableWidgetSelectionRange, QStackedWidget, QSplitter, QScrollArea, QFrame, QAbstractSpinBox,
@@ -568,6 +568,11 @@ class ZoneDialog(QDialog):
         self.unconfirm()
 
     def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and hasattr(self, "actions"):
+            # Scroll the table instead of changing a combo or numeric editor,
+            # even when that editor currently has keyboard focus.
+            QApplication.sendEvent(self.actions.viewport(), event)
+            return True
         if event.type() == QEvent.Type.MouseButtonPress and hasattr(self, "actions"):
             header = self.actions.verticalHeader()
             if watched is header.viewport():

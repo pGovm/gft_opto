@@ -16,10 +16,10 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pymupdf
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPoint, QPointF
 from PySide6.QtCore import Qt, QMimeData
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QWheelEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gft_opto.gui.commands import AddEquipmentCommand, SplitWireCommand
@@ -63,6 +63,32 @@ class GuiWorkflows(unittest.TestCase):
         self.window.undo_stack.push(AddEquipmentCommand(self.window.workspace_scene, item))
         item.setSelected(True)
         return item
+
+    def test_wheel_over_properties_scrolls_panel_without_editing_equipment(self):
+        w = self.window
+        breaker = self.add_breaker()
+        w.resize(1000, 700)
+        w.show()
+        self.app.processEvents()
+        scrollbar = w.properties_scroll.verticalScrollBar()
+        self.assertGreater(scrollbar.maximum(), 0)
+        editors = [w.prop_status, w.prop_trip_coil_1, *w.breaker_fields.values(),
+                   w.breaker_fields["pole_count"].lineEdit()]
+        for focused in (False, True):
+            for editor in editors:
+                with self.subTest(editor=editor, focused=focused):
+                    scrollbar.setValue(0)
+                    editor.setFocus() if focused else w.workspace_view.setFocus()
+                    before = dict(breaker.properties)
+                    undo_count = w.undo_stack.count()
+                    point = editor.rect().center()
+                    event = QWheelEvent(QPointF(point), QPointF(editor.mapToGlobal(point)),
+                        QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+                    QApplication.sendEvent(editor, event)
+                    self.assertGreater(scrollbar.value(), 0)
+                    self.assertEqual(breaker.properties, before)
+                    self.assertEqual(w.undo_stack.count(), undo_count)
 
     def test_passive_component_creation_excludes_operating_loads(self):
         from gft_opto.gui.custom_widget_tool import ComponentDialog
