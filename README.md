@@ -328,7 +328,9 @@ specified simultaneous loads.
   is on DC 1 and Trip Coil 2 on DC 2.
   Closing, motor inrush and motor running are separate stages.
 - Devices without a suggested zone have separate Manual operating scenarios;
-  these do not assert additional protection zones.
+  these do not assert additional protection zones. A scenario for a switch
+  works the same whether the switch is closed, open or in maintenance, since
+  its motor operates either way.
 - Review CT boundaries and operating loads in Configure Zones. Verify all zones
   confirms only zones that pass validation; incomplete zones remain drafts.
   Their exported calculations are marked provisional.

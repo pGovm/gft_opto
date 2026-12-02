@@ -102,6 +102,41 @@ class CutOffRule(unittest.TestCase):
             validate_zones([zone])
 
 
+class ManualSwitchScenarios(unittest.TestCase):
+    """A manual scenario for a motor-operated switch runs its motor whether the
+    switch is open or closed, so the switch's own status must not break it."""
+
+    def scenarios(self):
+        for name in ("1U-1L01_1.json", "1P-1L01-Model.json", "1U-1L01-Model_1.json"):
+            data = json.loads((LAYOUTS / name).read_text(encoding="utf-8"))
+            for zone in data["zones"]:
+                if zone["kind"] == "Manual" and zone["name"].endswith("independent operation"):
+                    yield name, data, zone
+
+    def test_scenario_is_the_same_with_its_switch_open(self):
+        found = 0
+        for name, data, zone in self.scenarios():
+            closed = next(r for r in evaluate_netlist(data)["zones"] if r["id"] == zone["id"])
+            for status in ("Open", "Maintenance"):
+                with self.subTest(layout=name, zone=zone["name"], status=status):
+                    changed = copy.deepcopy(data)
+                    next(c for c in changed["components"] if c["id"] == zone["seed"])["properties"]["status"] = status
+                    row = next(r for r in evaluate_netlist(changed)["zones"] if r["id"] == zone["id"])
+                    self.assertEqual(row["warnings"], closed["warnings"])
+                    self.assertEqual(row["members"], closed["members"])
+                    self.assertEqual(cut_off_devices(changed, [zone]), {})
+            found += 1
+        self.assertEqual(found, 7)
+
+    def test_other_open_equipment_in_a_manual_scenario_is_still_flagged(self):
+        data = json.loads((LAYOUTS / "1U-1L01_1.json").read_text(encoding="utf-8"))
+        own = next(z for z in data["zones"] if z["name"] == "1073 independent operation")
+        other = next(z for z in data["zones"] if z["name"] == "1077 independent operation")
+        own["actions"] += copy.deepcopy(other["actions"])
+        next(c for c in data["components"] if c["id"] == other["seed"])["properties"]["status"] = "Open"
+        self.assertIn(other["seed"], cut_off_devices(data, [own])[own["id"]])
+
+
 class DemoRoundTrip(unittest.TestCase):
     """Opening and closing a breaker returns the demo to its verified results."""
 
@@ -247,6 +282,14 @@ class CutOffInTheApp(unittest.TestCase):
                 item.setSelected(True)
                 APP.processEvents()
                 self.assertEqual(w.prop_status.isVisibleTo(w), key in ("breaker", "disconnect", "mos"))
+
+    def test_opening_a_switch_in_its_own_manual_scenario_asks_nothing(self):
+        w = self.window
+        self.assertTrue(w.open_layout(str(LAYOUTS / "1U-1L01_1.json")))
+        ask = self.set_status("1073", "Open", True)
+        ask.assert_not_called()
+        zone = next(z for z in w.protection_zones if z["name"] == "1073 independent operation")
+        self.assertEqual(len(zone["actions"]), 2)
 
     def test_no_question_when_nothing_is_cut_off(self):
         ask = self.set_status("1092", "Closed", True)

@@ -494,6 +494,22 @@ def _geometry_warnings(graph: _Graph, region: Zone, zone: dict) -> list[str]:
     return warnings
 
 
+def _operates_own_switch(zone: dict, graph: _Graph) -> bool:
+    """A manual scenario built around a switch that is currently open."""
+    seed = graph.items.get(zone["seed"])
+    return zone["kind"] == "Manual" and seed is not None and is_open_switch(seed)
+
+
+def _with_status(netlist: dict, ident: str, status: str) -> dict:
+    """A copy of ``netlist`` with one component's status changed."""
+    components = []
+    for component in netlist["components"]:
+        if component.get("id") == ident:
+            component = dict(component, properties=dict(component.get("properties") or {}, status=status))
+        components.append(component)
+    return dict(netlist, components=components)
+
+
 def _resolve_region(netlist: dict, zone: dict,
                     cache: _StudyCache | None = None) -> tuple[Zone | None, list[str]]:
     if cache is None or not _LOCAL_REGIONS:
@@ -516,7 +532,13 @@ def _resolve_region(netlist: dict, zone: dict,
     else:
         if zone["seed"] not in cache.graph.items:
             return None, [messages.PROTECTION_STUDY_PROTECTED_EQUIPMENT_IS_MISSING_OR_NOT_SELECTED.format(zone['seed'])]
-        graph, matches = _seed_regions(netlist, cache.graph, zone["seed"], boundaries, boundaries)
+        source, source_graph = netlist, cache.graph
+        if _operates_own_switch(zone, cache.graph):
+            # A manual scenario for a switch operates it whether it is open or
+            # closed, so its region is the one it has with the switch closed.
+            source = _with_status(netlist, zone["seed"], "Closed")
+            source_graph = _Graph(source)
+        graph, matches = _seed_regions(source, source_graph, zone["seed"], boundaries, boundaries)
         if len(matches) != 1:
             return None, [messages.PROTECTION_STUDY_PROTECTED_EQUIPMENT_MUST_BE_INSIDE_THE_REGION_NOT_AN]
         region = matches[0]
@@ -591,7 +613,8 @@ def _cut_off_devices(graph: _Graph, region: Zone, zone: dict) -> dict[str, str]:
         if ident in result or ident not in graph.items or action.get("outside_zone") is True:
             continue
         item = graph.items[ident]
-        if is_open_switch(item):
+        if is_open_switch(item) and not (zone["kind"] == "Manual" and ident == zone["seed"]):
+            # A manual scenario for a switch operates it however it is set.
             result[ident] = messages.PROTECTION_STUDY_ASSIGNED_DEVICE_IS_OPEN.format(
                 _label(item), item.record.get("properties", {}).get("status"))
         elif ident not in members and ident not in edge:
