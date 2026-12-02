@@ -263,8 +263,13 @@ CUT_OFF_PROMPT_TEXT = (
     "Remove those loads from the zones?"
 )
 CUT_OFF_PROMPT_DETAIL = (
-    "Keep them if the equipment still operates for these zones, for example for "
-    "breaker failure or transfer trip. The zones then need review in Configure Zones."
+    "Removed loads come back by themselves if the equipment is reconnected. Keep "
+    "them if the equipment still operates for these zones, for example for breaker "
+    "failure or transfer trip; the zones then need review in Configure Zones."
 )
 CUT_OFF_PROMPT_REMOVE = "Remove Loads"
 CUT_OFF_PROMPT_KEEP = "Keep for Review"
+PROTECTION_STUDY_CUT_OFF_ACTIONS_INVALID = (
+    "{0}: cut_off_actions must be a list of set-aside loads, each with its action and position."
+)
+CUT_OFF_RESTORED = "Loads are back for {0}."

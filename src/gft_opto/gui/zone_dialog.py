@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from gft_opto.logic.protection_study import (
-    LOADS, STAGES, cut_off_devices, kind, propose_zones, validate_zones, topology_signature,
+    LOADS, STAGES, cut_off_devices, kind, propose_zones, set_aside_loads, validate_zones, topology_signature,
     configuration_signature, analyze_topology, evaluate_zones, is_transfer_bus,
 )
 from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action, SUPPLY_KEYS
@@ -555,10 +555,9 @@ class ZoneDialog(QDialog):
 
     def _remove_cut_off_loads(self):
         self.capture()
-        zone = self.zones[self.active]
-        zone["actions"] = [action for action in zone["actions"]
-                           if action["component"] not in self._cut_off or action.get("outside_zone") is True]
+        zone = set_aside_loads(self.zones[self.active], set(self._cut_off))
         zone["confirmed"] = False
+        self.zones[self.active] = zone
         self._reload_active_zone()
 
     def _keep_cut_off_loads(self):

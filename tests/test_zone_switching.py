@@ -38,7 +38,8 @@ def bus_sections(status="Normally open", switch_type="disconnect"):
 class SwitchingRegions(unittest.TestCase):
     def test_open_sections_remain_separate_and_have_separate_trip_actions(self):
         for typ in ("disconnect", "mos", "breaker", "circuit breaker"):
-            for status in ("Open", "Normally open", "normally-open", "N.O."):
+            # Maintenance counts as open: the equipment is out of service.
+            for status in ("Open", "Normally open", "normally-open", "N.O.", "Maintenance"):
                 with self.subTest(typ=typ, status=status):
                     net = bus_sections(status, typ)
                     zones = propose_zones(net)
@@ -51,7 +52,7 @@ class SwitchingRegions(unittest.TestCase):
                         self.assertEqual(zone["candidate_breakers"], ["cb-" + zone["seed"]])
 
     def test_closed_or_unspecified_switch_joins_sections_without_duplicates(self):
-        for status in ("Closed", "Normally closed", "Maintenance", ""):
+        for status in ("Closed", "Normally closed", ""):
             with self.subTest(status=status):
                 net = bus_sections(status)
                 if not status:

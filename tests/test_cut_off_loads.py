@@ -13,11 +13,13 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from gft_opto.gui.zone_dialog import ZoneDialog
 from gft_opto.logic.momentary_calc2 import evaluate_netlist
-from gft_opto.logic.protection_study import cut_off_devices, validate_zones
+from gft_opto.logic.protection_study import (
+    cut_off_devices, restore_loads, set_aside_loads, validate_zones,
+)
 
 APP = QApplication.instance() or QApplication([])
 LAYOUTS = Path(__file__).resolve().parent / "layouts"
@@ -56,8 +58,11 @@ class CutOffRule(unittest.TestCase):
         self.assertFalse(any("cut off" in w for w in row["warnings"]), row["warnings"])
 
     def test_an_open_breaker_with_loads_is_flagged(self):
-        row = zone_row(evaluate_netlist(line_layout(breaker_53="Open")))
-        self.assertTrue(any("1090 is assigned to this zone but is set to Open" in w for w in row["warnings"]))
+        for status in ("Open", "Maintenance"):
+            with self.subTest(status):
+                row = zone_row(evaluate_netlist(line_layout(breaker_53=status)))
+                self.assertTrue(any(f"1090 is assigned to this zone but is set to {status}" in w
+                                    for w in row["warnings"]), row["warnings"])
 
     def test_loads_kept_on_purpose_are_not_flagged(self):
         data = line_layout(disconnect_56="Normally Open")
@@ -68,11 +73,64 @@ class CutOffRule(unittest.TestCase):
         zone["actions"][0]["outside_zone"] = False
         self.assertEqual(list(cut_off_devices(data, [zone])[zone["id"]]), ["breaker_53"])
 
+    def test_set_aside_loads_come_back_in_place_and_only_once(self):
+        data = line_layout(disconnect_56="Normally Open")
+        zone = next(z for z in data["zones"] if z["name"] == ZONE)
+        aside = set_aside_loads(zone, {"breaker_53"})
+        self.assertEqual(aside["actions"], [])
+        self.assertEqual(len(aside["cut_off_actions"]), 5)
+        validate_zones([aside])
+        self.assertEqual(restore_loads(data, aside), (aside, []))  # Still cut off.
+        closed = line_layout()
+        self.assertEqual(restore_loads(closed, aside), (zone, ["breaker_53"]))
+        aside["actions"] = [copy.deepcopy(zone["actions"][0])]  # Added again by hand.
+        restored, _devices = restore_loads(closed, aside)
+        self.assertEqual(restored["actions"], zone["actions"])
+
+    def test_set_aside_loads_must_be_well_formed(self):
+        zone = copy.deepcopy(next(z for z in line_layout()["zones"] if z["name"] == ZONE))
+        for bad in ("x", [{"index": -1, "action": zone["actions"][0]}], [{"index": 0}],
+                    [{"index": True, "action": zone["actions"][0]}],
+                    [{"index": 0, "action": dict(zone["actions"][0], load="nonsense")}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_zones([dict(zone, cut_off_actions=bad)])
+
     def test_outside_zone_must_be_true_or_false(self):
         zone = copy.deepcopy(next(z for z in line_layout()["zones"] if z["name"] == ZONE))
         zone["actions"][0]["outside_zone"] = "yes"
         with self.assertRaises(ValueError):
             validate_zones([zone])
+
+
+class DemoRoundTrip(unittest.TestCase):
+    """Opening and closing a breaker returns the demo to its verified results."""
+
+    def test_open_remove_close_returns_to_complete(self):
+        from gft_opto.gui.substation_gui import SubstationGuiMockup
+        from gft_opto.gui.symbols import OneLineSymbolItem
+
+        with patch.object(QMessageBox, "warning"), patch.object(QMessageBox, "information"):
+            w = SubstationGuiMockup()
+            try:
+                self.assertTrue(w.open_layout(str(LAYOUTS / "two_zone_demo.json")))
+                breaker = next(i for i in w.workspace_scene.items()
+                               if isinstance(i, OneLineSymbolItem) and i.visible_id() == "CB-F1")
+                breaker.setSelected(True)
+                with patch.object(w, "_ask_remove_cut_off_loads", return_value=True):
+                    w.prop_status.setCurrentText("Open")
+                w._on_run_evaluation_clicked()
+                self.assertFalse(w.last_result["protection_analysis"]["complete"])
+                w.prop_status.setCurrentText("Closed")
+                w._on_run_evaluation_clicked()
+                report = w.last_result["protection_analysis"]
+                self.assertTrue(report["complete"])
+                self.assertEqual({k: v["peak_current_A"] for k, v in report["supply_peaks"].items()},
+                                 {"DC 1": 25, "DC 2": 20})
+            finally:
+                w._saved_snapshot = w._layout_data()
+                w.close()
+                w.deleteLater()
+                APP.processEvents()
 
 
 class CutOffInTheApp(unittest.TestCase):
@@ -127,6 +185,68 @@ class CutOffInTheApp(unittest.TestCase):
         self.assertTrue(any(a["component"] == "breaker_53" for a in self.zone()["actions"]))
         self.window._on_run_evaluation_clicked()
         self.assertIn(CUT_BY_1089, self.window.output_box.toPlainText())
+
+    def test_closing_the_switch_again_brings_the_loads_back(self):
+        before = copy.deepcopy(self.zone())
+        self.set_status("1089", "Normally Open", True)
+        ask = self.set_status("1089", "Closed", True)
+        ask.assert_not_called()
+        self.assertEqual(self.zone(), before)
+        self.assertEqual(self.window.footer_status_label.text(), f"Loads are back for 1090 in {ZONE}.")
+        self.window.undo_stack.undo()
+        self.assertFalse(any(a["component"] == "breaker_53" for a in self.zone()["actions"]))
+
+    def test_set_aside_loads_survive_save_and_reopen(self):
+        import tempfile
+        self.set_status("1089", "Normally Open", True)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "line.json"
+            self.assertTrue(self.window.save_layout(path))
+            self.assertTrue(self.window.open_layout(str(path)))
+        self.assertEqual(len(self.zone()["cut_off_actions"]), 5)
+        self.set_status("1089", "Closed", True)
+        self.assertEqual(sum(a["component"] == "breaker_53" for a in self.zone()["actions"]), 5)
+
+    def test_loads_removed_in_configure_zones_also_come_back(self):
+        w = self.window
+        self.set_status("1089", "Normally Open", False)
+        dialog = ZoneDialog(w._protection_netlist(), w.protection_zones, w)
+        self.dialogs.append(dialog)
+        dialog.select_zone(next(i for i, z in enumerate(dialog.zones) if z["name"] == ZONE))
+        dialog.remove_cut_off_button.click()
+        with patch("gft_opto.gui.substation_gui.ZoneDialog", return_value=dialog), \
+                patch.object(dialog, "exec", return_value=QDialog.DialogCode.Accepted):
+            w._configure_protection_zones()
+        self.assertFalse(any(a["component"] == "breaker_53" for a in self.zone()["actions"]))
+        self.set_status("1089", "Closed", True)
+        self.assertEqual(sum(a["component"] == "breaker_53" for a in self.zone()["actions"]), 5)
+
+    def test_maintenance_counts_as_open_and_closed_brings_the_loads_back(self):
+        before = copy.deepcopy(self.window.protection_zones)
+        ask = self.set_status("1090", "Maintenance", True)
+        cut_off = sorted(ask.call_args.args[2].values())
+        # 1090 also has loads in a bus zone; out for maintenance, it leaves both.
+        self.assertIn((ZONE, "1090"), cut_off)
+        self.assertEqual(len(cut_off), 2)
+        self.assertFalse(any(a["component"] == "breaker_53"
+                             for zone in self.window.protection_zones for a in zone["actions"]))
+        self.set_status("1090", "Closed", True)
+        self.assertEqual(self.window.protection_zones, before)
+
+    def test_only_switching_devices_show_a_status(self):
+        from gft_opto.gui.commands import AddEquipmentCommand
+        from gft_opto.gui.symbols import BUILTIN_SYMBOLS
+        w = self.window
+        w.show()
+        for key in ("breaker", "disconnect", "mos", "ct", "line_trap", "pt", "surge_arrester",
+                    "xfmr_2w", "xfmr_3w", "ground", "incoming_line"):
+            with self.subTest(key):
+                item = BUILTIN_SYMBOLS[key]["factory"]()
+                w.undo_stack.push(AddEquipmentCommand(w.workspace_scene, item))
+                w.workspace_scene.clearSelection()
+                item.setSelected(True)
+                APP.processEvents()
+                self.assertEqual(w.prop_status.isVisibleTo(w), key in ("breaker", "disconnect", "mos"))
 
     def test_no_question_when_nothing_is_cut_off(self):
         ask = self.set_status("1092", "Closed", True)

@@ -217,6 +217,10 @@ zones**, then Save.
 - If a status change cuts equipment off from a zone it has loads in (for
   example, opening the disconnect between a line and its breaker), the tool asks
   whether to remove those loads. One Undo restores both the status and the loads.
+  Removed loads are set aside with the zone, and saved with the layout. When a
+  later status change reconnects the equipment (for example, closing that
+  disconnect again), they go back into the zone by themselves; if nothing else
+  changed, the zone is verified again as before.
 - Loads you keep are flagged in the results and in Configure Zones until you
   click **Remove These Loads**, or **Keep Them** if the equipment still operates
   for that zone (for example, breaker failure or transfer trip). Equipment
@@ -257,7 +261,10 @@ zones**, then Save.
   a transformer doesn't qualify.
 - Open breakers, disconnects and motor-operated switches split regions. Set
   **Normally Open** in a component's Status dropdown for normally open bypasses.
-  A missing or unknown status counts as closed.
+  **Maintenance** counts as open, because equipment out for maintenance can't
+  carry current or trip. A missing or unknown status counts as closed. Only
+  switching devices have a Status; CTs, PTs, line traps, transformers and surge
+  arresters don't.
 - Transfer buses stay on the drawing but never get their own zone. They're
   recognised by their name or a saved `bus_role` of `transfer`.
 - Suggested trip breakers stop at open switches and skip open breakers.

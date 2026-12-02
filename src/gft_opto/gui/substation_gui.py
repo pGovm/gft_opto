@@ -48,7 +48,9 @@ from gft_opto.gui.commands import EditPropertyCommand, ReplaceZonesCommand, Move
 from gft_opto.gui.routing import default_snap_port, position_for_snapped_port
 from gft_opto.logic.momentary_calc2 import MAX_DEVICE_CURRENT_A, netlist_from_scene
 from gft_opto.logic.protection_zones import connection_key, identify_zones
-from gft_opto.logic.protection_study import UNNAMED_KINDS, cut_off_devices, id_key, propose_zones, topology_records
+from gft_opto.logic.protection_study import (
+    UNNAMED_KINDS, cut_off_devices, id_key, propose_zones, restore_loads, set_aside_loads, topology_records,
+)
 from gft_opto.gui.zone_dialog import ZoneDialog
 from gft_opto.gui.theme import SCROLLBAR_STYLE, readable_palette, ui_font
 from gft_opto.gui.ribbon import RibbonBar, populate_ribbon
@@ -1271,9 +1273,10 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             else:
                 # Offer the current fields Create Component offers for this type.
                 # Transformers and PTs record motor currents only, which never
-                # enter the DC calculation, and have no status.
+                # enter the DC calculation. They, CTs and line traps have no
+                # status: only switching devices open and close.
                 offered = current_fields_for(symbol_type)
-                shown = set() if symbol_type in {"xfmr_2w", "xfmr_3w", "pt"} else {
+                shown = set() if symbol_type in {"xfmr_2w", "xfmr_3w", "pt", "ct", "line_trap"} else {
                     self.prop_status_label, self.prop_status}
                 for key, label, field in self._current_property_rows():
                     if key in offered:
@@ -1385,17 +1388,33 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             return
         before = self._cut_off_loads()
         self.undo_stack.beginMacro(f"Set {symbol.visible_id()} to {text}")
-        self._edit_property(symbol, "status", text)
-        added = {key: names for key, names in self._cut_off_loads().items() if key not in before}
-        if added and self._ask_remove_cut_off_loads(symbol.visible_id(), text, added):
+        restored = []
+        try:
+            self._edit_property(symbol, "status", text)
             zones = copy.deepcopy(self.protection_zones)
-            for zone in zones:
-                cut = {device for zone_id, device in added if zone_id == zone["id"]}
-                zone["actions"] = [action for action in zone["actions"]
-                                   if action["component"] not in cut or action.get("outside_zone") is True]
-            self.undo_stack.push(ReplaceZonesCommand(
-                {"zones": self.protection_zones}, {"zones": zones}, self._apply_study_settings))
-        self.undo_stack.endMacro()
+            added = {key: names for key, names in self._cut_off_loads().items() if key not in before}
+            if added and self._ask_remove_cut_off_loads(symbol.visible_id(), text, added):
+                for index, zone in enumerate(zones):
+                    cut = {device for zone_id, device in added if zone_id == zone["id"]}
+                    if cut:
+                        zones[index] = set_aside_loads(zone, cut)
+            # Loads set aside when equipment was cut off come back once it is reconnected.
+            if any(zone.get("cut_off_actions") for zone in zones):
+                netlist = self._protection_netlist()
+                labels = {c["id"]: c.get("label") or c["id"] for c in netlist["components"]}
+                for index, zone in enumerate(zones):
+                    try:
+                        zones[index], devices = restore_loads(netlist, zone)
+                    except (ValueError, TypeError):
+                        continue  # Problems with the zone are reported by the evaluation.
+                    restored += [f"{labels.get(device, device)} in {zone['name']}" for device in devices]
+            if zones != self.protection_zones:
+                self.undo_stack.push(ReplaceZonesCommand(
+                    {"zones": self.protection_zones}, {"zones": zones}, self._apply_study_settings))
+        finally:
+            self.undo_stack.endMacro()
+        if restored:
+            self.footer_status_label.setText(messages.CUT_OFF_RESTORED.format(", ".join(restored)))
 
     def _cut_off_loads(self):
         """{(zone ID, device ID): (zone name, device ID shown)} for equipment

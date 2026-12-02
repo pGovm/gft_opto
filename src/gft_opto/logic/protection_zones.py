@@ -159,14 +159,18 @@ class _DisjointSets:
 
 
 def is_open_switch(item: Any) -> bool:
-    """Only an explicit open state on a switching device breaks conduction."""
+    """Only an explicit open state on a switching device breaks conduction.
+
+    Maintenance counts as open: equipment taken out for maintenance (for
+    example a racked-out breaker) cannot carry current or trip on a fault.
+    """
     record = getattr(item, "record", {})
     props = record.get("properties", {}) if record else getattr(item, "properties", {})
     typ = props.get("symbol_type") or record.get("type") or record.get("symbol") or getattr(item, "equip_type", "")
     typ = str(typ).strip().lower().replace("-", "_").replace(" ", "_")
     state = " ".join(str(props.get("status", "")).lower().replace("_", " ").replace("-", " ").split())
     return typ in {"breaker", "cb", "circuit_breaker", "disconnect", "mos"} and state in {
-        "open", "opened", "normally open", "n.o.", "n.o", "n/o", "no",
+        "open", "opened", "normally open", "n.o.", "n.o", "n/o", "no", "maintenance",
     }
 
 

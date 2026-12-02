@@ -365,6 +365,16 @@ def validate_zones(zones: list[dict]) -> None:
                 raise ValueError(messages.PROTECTION_STUDY_MUST_BE_A_STRING.format(ident, key))
         if "topology_region" in zone:
             _validate_region(zone["topology_region"])
+        if "cut_off_actions" in zone:
+            parked = zone["cut_off_actions"]
+            if not isinstance(parked, list) or not all(
+                    isinstance(entry, dict) and isinstance(entry.get("action"), dict)
+                    and not isinstance(entry.get("index"), bool) and isinstance(entry.get("index"), int)
+                    and entry["index"] >= 0 for entry in parked):
+                raise ValueError(messages.PROTECTION_STUDY_CUT_OFF_ACTIONS_INVALID.format(ident))
+            inner = {key: value for key, value in zone.items() if key != "cut_off_actions"}
+            validate_zones([{**inner, "id": ident + " (set-aside loads)",
+                             "actions": [entry["action"] for entry in parked]}])
 
 
 # Grounds and junctions do not draw their IDs and carry no loads, so a shared
@@ -609,6 +619,58 @@ def cut_off_devices(netlist: dict, zones: list[dict]) -> dict[str, dict[str, str
         if devices:
             result[zone["id"]] = devices
     return result
+
+
+def set_aside_loads(zone: dict, devices) -> dict:
+    """A copy of ``zone`` with the loads of ``devices`` set aside.
+
+    Loads kept on purpose (``outside_zone``) stay. The others move to
+    ``cut_off_actions`` with their positions, so that restore_loads can put
+    them back exactly when the equipment is reconnected.
+    """
+    zone = copy.deepcopy(zone)
+    kept, parked = [], zone.get("cut_off_actions", [])
+    for index, action in enumerate(zone["actions"]):
+        if action["component"] in devices and action.get("outside_zone") is not True:
+            parked.append({"index": index, "action": action})
+        else:
+            kept.append(action)
+    zone["actions"] = kept
+    if parked:
+        zone["cut_off_actions"] = parked
+    return zone
+
+
+def restore_loads(netlist: dict, zone: dict) -> tuple[dict, list[str]]:
+    """Put back set-aside loads whose equipment the zone reaches again.
+
+    Returns the zone (a copy if anything changed) and the IDs of the devices
+    whose loads came back. Loads already in the zone are not added twice.
+    """
+    parked = zone.get("cut_off_actions") or []
+    if not parked:
+        return zone, []
+    trial = copy.deepcopy(zone)
+    trial["actions"] = trial["actions"] + [entry["action"] for entry in parked]
+    trial.pop("cut_off_actions")
+    still_cut = cut_off_devices(netlist, [trial]).get(zone["id"], {})
+    graph = _Graph(netlist)
+    back = [entry for entry in parked if entry["action"]["component"] in graph.items
+            and entry["action"]["component"] not in still_cut]
+    if not back:
+        return zone, []
+    zone = copy.deepcopy(zone)
+    present = {(a["component"], a["load"], a.get("stage")) for a in zone["actions"]}
+    for entry in sorted(back, key=lambda entry: entry["index"]):
+        action = entry["action"]
+        if (action["component"], action["load"], action.get("stage")) not in present:
+            zone["actions"].insert(min(entry["index"], len(zone["actions"])), copy.deepcopy(action))
+    remaining = [entry for entry in parked if entry not in back]
+    if remaining:
+        zone["cut_off_actions"] = remaining
+    else:
+        zone.pop("cut_off_actions")
+    return zone, sorted({entry["action"]["component"] for entry in back})
 
 
 def zone_members(netlist: dict, zone: dict) -> tuple[list[str], list[str]]:
