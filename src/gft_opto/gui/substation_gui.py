@@ -510,7 +510,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         identity = QWidget()
         identity.setObjectName("headerIdentity")
         identity.setMaximumWidth(480)
-        identity.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        identity.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         identity_layout = QHBoxLayout(identity)
         identity_layout.setContentsMargins(0, 0, 0, 0)
         identity_layout.setSpacing(6)
@@ -543,7 +543,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         project_row.addWidget(project_box, 1)
         identity_layout.addWidget(logo)
         identity_layout.addWidget(title, 1)
-        layout.addWidget(identity, 1)
+        layout.addWidget(identity)
 
         self.ribbon = RibbonBar()
         layout.addWidget(self.ribbon, 2)
