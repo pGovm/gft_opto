@@ -97,6 +97,12 @@ uv run gft-opto
   positions, sizes, rotations, bus taps, connections and grid settings.
   Opening it restores everything exactly as saved.
 - You're asked to save unsaved changes before closing or replacing a layout.
+- Hover over any of a panel's four corners to reveal a resize grip, then hold
+  and drag diagonally to resize its width and height. Panels stay within the
+  application, and resizing keeps the drawing and evaluation results unchanged.
+- Single-click a corner grip to minimize that panel to a title bar. Click its
+  grip again to restore the panel. Minimized titles retain their original font.
+  Dragging the grip still resizes the panel.
 - A new layout starts with an empty **Equipment Library**. Add equipment with
   **Create Component**, then drag it from the library onto the drawing.
 - Opening a layout adds its components to the **Equipment Library**, with their

@@ -23,7 +23,7 @@ from PySide6.QtGui import (
     QAction, QColor, QPen, QBrush, QPalette, QPainterPath, QPainterPathStroker, QDrag, QIcon, QImage, QKeySequence, QPixmap, QUndoStack,
 )
 from PySide6.QtWidgets import (
-    QAbstractSpinBox,
+    QAbstractSpinBox, QSplitter,
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGraphicsScene, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QSlider, QTextEdit, QVBoxLayout, QWidget, QGraphicsPathItem, QSpinBox, QScrollArea, QSizePolicy,
 )
 
@@ -53,6 +53,7 @@ from gft_opto.logic.protection_study import (
 )
 from gft_opto.gui.zone_dialog import ZoneDialog
 from gft_opto.gui.theme import SCROLLBAR_STYLE, readable_palette, ui_font
+from gft_opto.gui.resizable_panel import ResizablePanel
 from gft_opto.gui.ribbon import RibbonBar, populate_ribbon
 from gft_opto.logic.breaker_settings import breaker_settings, SETTING_KEYS, SUPPLY_KEYS
 from gft_opto.logic.dc_supplies import default_supplies, default_supply_name, supply_label, supply_users
@@ -432,7 +433,7 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         main_layout.setSpacing(12)
 
         main_layout.addWidget(self._build_header())
-        main_layout.addLayout(self._build_content())
+        main_layout.addWidget(self._build_content(), 1)
         main_layout.addWidget(self._build_footer())
 
         if hasattr(self, "workspace_view"):
@@ -553,12 +554,64 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         return frame
 
     def _build_content(self):
-        layout = QHBoxLayout()
-        layout.setSpacing(18)
-        layout.addWidget(self._build_left_panel(), 2)
-        layout.addWidget(self._build_center_panel(), 5)
-        layout.addWidget(self._build_right_panel(), 3)
-        return layout
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.main_splitter.setObjectName("workspacePanels")
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.setHandleWidth(8)
+        self.main_splitter.setStyleSheet("""
+            QSplitter { background-color: #f4f6f8; }
+            QSplitter::handle { background: transparent; border: none; }
+        """)
+        self.equipment_panel = ResizablePanel(self._build_left_panel(), title="Equipment Library")
+        self.sandbox_panel = ResizablePanel(self._build_center_panel(), title="Sandbox")
+        for panel, minimum, stretch in (
+                (self.equipment_panel, 160, 2),
+                (self.sandbox_panel, 260, 5),
+                (self._build_right_panel(), 300, 3)):
+            panel.setMinimumWidth(minimum)
+            self.main_splitter.addWidget(panel)
+            self.main_splitter.setStretchFactor(self.main_splitter.count() - 1, stretch)
+        self.main_splitter.setSizes([240, 600, 360])
+        self._connect_panel_corners(self.equipment_panel, 0)
+        self._connect_panel_corners(self.sandbox_panel, 1)
+        self._connect_panel_corners(self.properties_panel, 2, 0)
+        self._connect_panel_corners(self.analysis_panel, 2, 1)
+        return self.main_splitter
+
+    def _connect_panel_corners(self, panel, column, vertical_row=None):
+        for corner, grip in panel.grips.items():
+            self._connect_panel_corner(panel, grip, corner, column, vertical_row)
+
+    def _connect_panel_corner(self, panel, grip, corner, column, vertical_row):
+        start = {}
+        horizontal_boundary = column if corner.endswith("left") else column + 1
+        horizontal_shared = horizontal_boundary in (1, 2)
+        vertical_shared = (vertical_row == 0 and corner.startswith("bottom") or
+                           vertical_row == 1 and corner.startswith("top"))
+
+        def begin():
+            if panel.is_minimized:
+                panel.toggle_minimized()
+            start["rect"] = panel.content.geometry()
+            if horizontal_shared:
+                start["x"] = self.main_splitter.handle(horizontal_boundary).x()
+            if vertical_shared:
+                start["y"] = self.right_splitter.handle(1).y()
+
+        def drag(delta):
+            if horizontal_shared:
+                self.main_splitter.moveSplitter(start["x"] + delta.x(), horizontal_boundary)
+            else:
+                panel.resize_local_edge("left" if corner.endswith("left") else "right",
+                                        start["rect"], delta.x())
+            if vertical_shared:
+                self.right_splitter.moveSplitter(start["y"] + delta.y(), 1)
+            else:
+                panel.resize_local_edge("top" if corner.startswith("top") else "bottom",
+                                        start["rect"], delta.y())
+
+        grip.drag_started.connect(begin)
+        grip.dragged.connect(drag)
 
     def _build_left_panel(self):
         container = QWidget()
@@ -775,8 +828,19 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             if isinstance(editor, (QComboBox, QAbstractSpinBox, QLineEdit)):
                 editor.installEventFilter(self)
         properties_scroll.setMinimumHeight(180)
-        layout.addWidget(properties_scroll, 3)
-        layout.addWidget(analysis_group, 4)
+        analysis_group.setMinimumHeight(160)
+        self.right_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.right_splitter.setObjectName("propertiesAnalysisPanels")
+        self.right_splitter.setChildrenCollapsible(False)
+        self.right_splitter.setHandleWidth(8)
+        self.properties_panel = ResizablePanel(properties_scroll, "bottom_left", title="Element Properties")
+        self.analysis_panel = ResizablePanel(analysis_group, "top_left", title="Analysis Output")
+        self.right_splitter.addWidget(self.properties_panel)
+        self.right_splitter.addWidget(self.analysis_panel)
+        self.right_splitter.setStretchFactor(0, 3)
+        self.right_splitter.setStretchFactor(1, 4)
+        self.right_splitter.setSizes([300, 400])
+        layout.addWidget(self.right_splitter)
 
         if hasattr(self, "workspace_scene"):
             self.workspace_scene.selectionChanged.connect(self._on_selection_changed)

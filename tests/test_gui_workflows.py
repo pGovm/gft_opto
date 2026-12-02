@@ -19,7 +19,7 @@ import pymupdf
 from PySide6.QtCore import QPoint, QPointF
 from PySide6.QtCore import Qt, QMimeData
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QFontDatabase, QWheelEvent
+from PySide6.QtGui import QEnterEvent, QFontDatabase, QWheelEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gft_opto.gui.commands import AddEquipmentCommand, SplitWireCommand
@@ -89,6 +89,136 @@ class GuiWorkflows(unittest.TestCase):
                     self.assertGreater(scrollbar.value(), 0)
                     self.assertEqual(breaker.properties, before)
                     self.assertEqual(w.undo_stack.count(), undo_count)
+
+    def test_all_panel_corners_resize_and_only_paint_on_hover(self):
+        from PySide6.QtCore import QEvent
+        w = self.window
+        w.resize(1500, 900)
+        w.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+        self.app.processEvents()
+        for panel in (w.equipment_panel, w.sandbox_panel, w.properties_panel, w.analysis_panel):
+            self.assertEqual(set(panel.grips), {"top_left", "top_right", "bottom_left", "bottom_right"})
+            for corner, grip in panel.grips.items():
+                with self.subTest(panel=panel.minimized_bar.text(), corner=corner):
+                    w.main_splitter.setSizes([290, 726, 436])
+                    w.right_splitter.setSizes([295, 394])
+                    panel.left_inset = panel.right_inset = panel.top_inset = 0
+                    panel.content_height = None
+                    self.app.processEvents()
+                    panel._position_content()
+                    QApplication.sendEvent(grip, QEvent(QEvent.Type.Leave))
+                    unhovered = grip.grab().toImage()
+                    QApplication.sendEvent(grip, QEnterEvent(QPointF(), QPointF(), QPointF()))
+                    self.assertNotEqual(grip.grab().toImage(), unhovered)
+                    QApplication.sendEvent(grip, QEvent(QEvent.Type.Leave))
+                    self.assertEqual(grip.grab().toImage(), unhovered)
+                    size = panel.content.size()
+                    delta = QPoint(20 if corner.endswith("left") else -20,
+                                   20 if corner.startswith("top") else -20)
+                    point = grip.rect().center()
+                    target = grip.mapToGlobal(point) + delta
+                    QTest.mousePress(grip, Qt.MouseButton.LeftButton, pos=point)
+                    QTest.mouseMove(grip, grip.mapFromGlobal(target), delay=20)
+                    QTest.mouseRelease(grip, Qt.MouseButton.LeftButton, pos=grip.mapFromGlobal(target))
+                    self.app.processEvents()
+                    self.assertLess(panel.content.width(), size.width())
+                    self.assertLess(panel.content.height(), size.height())
+                    self.assertTrue(panel.rect().contains(panel.content.geometry()))
+
+    def test_panel_handle_click_minimizes_and_restores_without_editing_the_study(self):
+        w = self.window
+        breaker = self.add_breaker()
+        self.commit_current("10")
+        self.assign_test_zone(breaker)
+        w._on_run_evaluation_clicked()
+        w.resize(1500, 900)
+        w.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+        self.app.processEvents()
+        before, result, undo_count = w._layout_data(), w.last_result, w.undo_stack.count()
+        for panel in (w.equipment_panel, w.sandbox_panel, w.properties_panel, w.analysis_panel):
+            with self.subTest(panel=panel.minimized_bar.text()):
+                size = panel.content.size()
+                QTest.mouseClick(panel.grip, Qt.MouseButton.LeftButton)
+                self.app.processEvents()
+                self.assertTrue(panel.is_minimized)
+                self.assertFalse(panel.content.isVisible())
+                self.assertTrue(panel.minimized_bar.isVisible())
+                if panel.title_source is not None:
+                    original, minimized = panel.title_source.font(), panel.minimized_bar.font()
+                    self.assertEqual(minimized.family(), original.family())
+                    self.assertEqual(minimized.pointSizeF(), original.pointSizeF())
+                    self.assertEqual(minimized.bold(), original.bold())
+                    self.assertEqual(minimized.italic(), original.italic())
+                self.assertTrue(panel.grip.isVisible())
+                self.assertLessEqual(panel.minimized_bar.height(), 32)
+                QTest.mouseClick(panel.grips["top_right"], Qt.MouseButton.LeftButton)
+                self.app.processEvents()
+                self.assertFalse(panel.is_minimized)
+                self.assertTrue(panel.content.isVisible())
+                self.assertFalse(panel.minimized_bar.isVisible())
+                self.assertEqual(panel.content.size(), size)
+        panels = (w.equipment_panel, w.sandbox_panel, w.properties_panel, w.analysis_panel)
+        for panel in panels:
+            QTest.mouseClick(panel.grip, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertTrue(all(panel.is_minimized and panel.grip.isVisible() for panel in panels))
+        for panel in reversed(panels):
+            QTest.mouseClick(panel.grip, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        for panel in panels:
+            self.assertFalse(panel.is_minimized)
+            self.assertTrue(panel.content.isVisible())
+            self.assertTrue(panel.rect().contains(panel.content.geometry()))
+        self.assertEqual(w._layout_data(), before)
+        self.assertIs(w.last_result, result)
+        self.assertEqual(w.undo_stack.count(), undo_count)
+
+    def test_panel_corners_resize_both_dimensions_without_changing_the_study(self):
+        w = self.window
+        breaker = self.add_breaker()
+        self.commit_current("10")
+        self.assign_test_zone(breaker)
+        w._on_run_evaluation_clicked()
+        w.resize(1500, 900)
+        w.show()
+        w.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+        self.app.processEvents()
+        before = w._layout_data()
+        result = w.last_result
+        undo_count = w.undo_stack.count()
+        for name, panel, delta in (
+                ("equipment", w.equipment_panel, QPoint(40, -40)),
+                ("sandbox", w.sandbox_panel, QPoint(-40, -40)),
+                ("properties", w.properties_panel, QPoint(-30, -40)),
+                ("analysis", w.analysis_panel, QPoint(-30, 40))):
+            with self.subTest(panel=name):
+                size = panel.content.size()
+                handle = panel.grip
+                self.assertIn(handle.cursor().shape(),
+                              (Qt.CursorShape.SizeFDiagCursor, Qt.CursorShape.SizeBDiagCursor))
+                point = handle.rect().center()
+                target = handle.mapToGlobal(point) + delta
+                QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+                QTest.mouseMove(handle, handle.mapFromGlobal(target), delay=20)
+                QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=handle.mapFromGlobal(target))
+                self.app.processEvents()
+                self.assertNotEqual(panel.content.width(), size.width())
+                self.assertNotEqual(panel.content.height(), size.height())
+                self.assertFalse(panel.is_minimized)
+                self.assertTrue(panel.rect().contains(panel.content.geometry()))
+                self.assertTrue(panel.grip.isVisible())
+        self.assertEqual(w._layout_data(), before)
+        self.assertIs(w.last_result, result)
+        self.assertEqual(w.undo_stack.count(), undo_count)
+        for splitter in (w.main_splitter, w.right_splitter):
+            splitter.setSizes([0] * splitter.count())
+            self.assertTrue(all(size > 0 for size in splitter.sizes()))
+        self.app.processEvents()
+        for panel in (w.equipment_panel, w.sandbox_panel, w.properties_panel, w.analysis_panel):
+            self.assertTrue(panel.rect().contains(panel.content.geometry()))
 
     def test_passive_component_creation_excludes_operating_loads(self):
         from gft_opto.gui.custom_widget_tool import ComponentDialog

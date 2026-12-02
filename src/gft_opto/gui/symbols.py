@@ -89,6 +89,7 @@ class OneLineSymbolItem(QGraphicsItem):
         self.rotation_deg = 0.0
         self._rect = QRectF(-40, -20, 80, 40)
         self._label_rect_cache: QRectF | None = None
+        self._label_candidates_cache = None
         self._pending_label_rect: QRectF | None = None
         self._defer_label_geometry = False
         self._label_flush_scheduled = False
@@ -274,11 +275,16 @@ class OneLineSymbolItem(QGraphicsItem):
 
     def _candidate_label_rects(self) -> list[QRectF]:
         """Preferred name positions: above the symbol first, then nearby clear slots."""
-        metrics = QFontMetricsF(self._label_font())
-        width = metrics.horizontalAdvance(self._caption()) + 4
+        font = self._label_font()
+        caption = self._caption()
+        body = self._rect
+        key = (caption, self.scale_factor, body.x(), body.y(), body.width(), body.height(), font.toString())
+        if self._label_candidates_cache is not None and self._label_candidates_cache[0] == key:
+            return self._label_candidates_cache[1]
+        metrics = QFontMetricsF(font)
+        width = metrics.horizontalAdvance(caption) + 4
         height = metrics.height()
         gap = 8.0 / max(self.scale_factor, 1e-6)
-        body = self._rect
         cx = body.center().x()
         cy = body.center().y()
         step = width / 2 + 8.0 / max(self.scale_factor, 1e-6)
@@ -297,6 +303,7 @@ class OneLineSymbolItem(QGraphicsItem):
             dy = shift * (height + 4)
             rects.append(QRectF(body.right() + gap, cy - height / 2 + dy, width, height))
             rects.append(QRectF(body.left() - gap - width, cy - height / 2 + dy, width, height))
+        self._label_candidates_cache = (key, rects)
         return rects
 
     def _label_scene_rect(self, base_rect: QRectF) -> QRectF:

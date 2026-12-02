@@ -9,7 +9,7 @@ import json
 import re
 from typing import Callable
 
-from PySide6.QtCore import Qt, QPointF, QRectF, QMimeData
+from PySide6.QtCore import Qt, QPointF, QRectF, QMimeData, QLineF
 from PySide6.QtGui import (
     QColor, QPainter, QPainterPath, QPen, QPixmap,
     QTransform, QUndoCommand, QUndoStack, QKeySequence,
@@ -76,6 +76,9 @@ class WorkspaceGridItem(QGraphicsItem):
     def __init__(self, rect: QRectF):
         super().__init__()
         self._rect = QRectF(rect)
+        self._line_cache = None
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption, True)
+        self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
         self.setZValue(-9_000)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
@@ -83,36 +86,49 @@ class WorkspaceGridItem(QGraphicsItem):
     def set_grid_rect(self, rect: QRectF):
         self.prepareGeometryChange()
         self._rect = QRectF(rect)
+        self._line_cache = None
         self.update()
 
     def boundingRect(self) -> QRectF:
         return self._rect
 
     def paint(self, painter: QPainter, option, widget=None):
-        left = int(self._rect.left())
-        right = int(self._rect.right())
-        top = int(self._rect.top())
-        bottom = int(self._rect.bottom())
-        spacing = int(GRID_SPACING)
-
-        for x in range(left, right + 1, spacing):
-            is_major = ((x - left) // spacing) % GRID_MAJOR_EVERY == 0
-            color = QColor("#9fb3c8" if is_major else "#d9e2ec")
-            width = 1.5 if is_major else 1.0
-            painter.setPen(QPen(color, width))
-            painter.drawLine(x, top, x, bottom)
-
-        for y in range(top, bottom + 1, spacing):
-            is_major = ((y - top) // spacing) % GRID_MAJOR_EVERY == 0
-            color = QColor("#9fb3c8" if is_major else "#d9e2ec")
-            width = 1.5 if is_major else 1.0
-            painter.setPen(QPen(color, width))
-            painter.drawLine(left, y, right, y)
-
-        # Sheet edge makes the 36 × 48 drawing boundary explicit.
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor("#52606d"), 2.0))
-        painter.drawRect(self._rect)
+        # Qt clips the painting, but iterating over the entire sheet still costs
+        # time. Build only the visible lines and reuse them for repeat repaints.
+        exposed = option.exposedRect.adjusted(-2, -2, 2, 2).intersected(self._rect)
+        if exposed.isEmpty():
+            return
+        key = (exposed.x(), exposed.y(), exposed.width(), exposed.height())
+        if self._line_cache is None or self._line_cache[0] != key:
+            minor, major = [], []
+            spacing = int(GRID_SPACING)
+            left, top = int(self._rect.left()), int(self._rect.top())
+            for start, end, origin, vertical in (
+                    (exposed.left(), exposed.right(), left, True),
+                    (exposed.top(), exposed.bottom(), top, False)):
+                first = max(0, math.ceil((start - origin) / spacing))
+                last = math.floor((end - origin) / spacing)
+                for index in range(first, last + 1):
+                    position = origin + index * spacing
+                    line = (QLineF(position, exposed.top(), position, exposed.bottom()) if vertical else
+                            QLineF(exposed.left(), position, exposed.right(), position))
+                    (major if index % GRID_MAJOR_EVERY == 0 else minor).append(line)
+            self._line_cache = (key, minor, major)
+        painter.save()
+        try:
+            # Axis-aligned grid lines need no antialiasing. Keeping it enabled
+            # made high-DPI redraws spend most of their time rasterizing the grid.
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            for lines, color, width in ((self._line_cache[1], "#d9e2ec", 1.0),
+                                        (self._line_cache[2], "#9fb3c8", 1.5)):
+                if lines:
+                    painter.setPen(QPen(QColor(color), width))
+                    painter.drawLines(lines)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#52606d"), 2.0))
+            painter.drawRect(self._rect)
+        finally:
+            painter.restore()
 
 
 class WorkspaceView(QGraphicsView):
