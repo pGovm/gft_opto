@@ -137,10 +137,11 @@ class ComponentDialog(QDialog):
             self.symbol_combo.addItem(label, key)
         self._add_row(form, "Symbol Type:", self.symbol_combo)
 
-        # Optional display name (defaults to the symbol type label)
-        self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Optional display name (defaults to symbol type)")
-        self._add_row(form, "Component Name:", self.name_edit)
+        # The engineer's ID is also the library name and diagram label.
+        self.id_edit = QLineEdit()
+        self.name_edit = self.id_edit
+        self.id_edit.setPlaceholderText("Enter component ID, e.g. CB-101")
+        self._add_row(form, "Component ID:", self.id_edit)
 
         # Electrical properties shown in the main window properties panel
         self.rating_spin = self._make_spin(default=36, maximum=100000)
@@ -176,22 +177,19 @@ class ComponentDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
+        self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.ok_button.setEnabled(False)
+        self.id_edit.textChanged.connect(lambda text: self.ok_button.setEnabled(bool(text.strip())))
 
         self.symbol_combo.currentIndexChanged.connect(self._on_symbol_changed)
         self.name_edit.textChanged.connect(self._update_fields_for_component)
         self._on_symbol_changed(self.symbol_combo.currentIndex())
 
     def _is_bus(self) -> bool:
-        if self.symbol_type_key() == "bus":
-            return True
-        return self.component_name().strip().lower() == "bus"
+        return self.symbol_type_key() == "bus"
 
     def _on_symbol_changed(self, _index: int):
-        """Keep the name field in sync when it still matches a preset label."""
-        preset_names = {label for _, label in SYMBOL_TYPE_CHOICES}
-        current = self.name_edit.text().strip()
-        if not current or current in preset_names:
-            self.name_edit.setText(self.symbol_combo.currentText())
+        """Changing the glyph never changes the engineer's component ID."""
         self._update_fields_for_component()
 
     def _update_fields_for_component(self, _text: str = ""):
@@ -229,8 +227,7 @@ class ComponentDialog(QDialog):
         return str(key) if key is not None else "custom"
 
     def component_name(self) -> str:
-        name = self.name_edit.text().strip()
-        return name or self.symbol_combo.currentText().strip()
+        return self.id_edit.text().strip()
 
     def component_data(self) -> dict:
         """Payload consumed by SubstationGuiMockup._on_create_component_clicked."""

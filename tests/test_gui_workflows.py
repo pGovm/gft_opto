@@ -106,6 +106,58 @@ class GuiWorkflows(unittest.TestCase):
         self.assertTrue(dialog.trip_coil_1_spin.isHidden())
         dialog.deleteLater()
 
+    def test_creation_uses_required_id_for_name_and_label_through_save_and_rename(self):
+        from gft_opto.gui.custom_widget_tool import ComponentDialog
+        w = self.window
+        dialog = ComponentDialog(w)
+        self.assertEqual(dialog.form.labelForField(dialog.id_edit).text(), "Component ID:")
+        self.assertFalse(dialog.ok_button.isEnabled())
+        dialog.id_edit.setText("   ")
+        self.assertFalse(dialog.ok_button.isEnabled())
+        dialog.id_edit.setText(" CB-101 ")
+        self.assertTrue(dialog.ok_button.isEnabled())
+        dialog.symbol_combo.setCurrentIndex(dialog.symbol_combo.findData("ct"))
+        self.assertEqual(dialog.component_name(), "CB-101")
+        dialog.symbol_combo.setCurrentIndex(dialog.symbol_combo.findData("breaker"))
+        with patch("gft_opto.gui.substation_gui.ComponentDialog", return_value=dialog), \
+             patch.object(dialog, "exec", return_value=dialog.DialogCode.Accepted):
+            w._on_create_component_clicked()
+        meta = next(entry for entry in EQUIPMENT_DEFS.values() if entry["label"] == "CB-101")
+        item = meta["factory"]()
+        w.undo_stack.push(AddEquipmentCommand(w.workspace_scene, item))
+        self.assertEqual(item.visible_id(), "CB-101")
+        self.assertEqual(item.display_name, "CB-101")
+        item.setSelected(True)
+        w.prop_name.setText("CB-102")
+        w.prop_name.editingFinished.emit()
+        self.assertEqual(item.visible_id(), item.display_name)
+        self.assertEqual(item.display_name, "CB-102")
+        w.undo_stack.undo()
+        self.assertEqual((item.visible_id(), item.display_name), ("CB-101", "CB-101"))
+        w.undo_stack.redo()
+        path = Path(self.temp.name) / "component-id.json"
+        self.assertTrue(w.save_layout(path))
+        self.assertTrue(w.open_layout(str(path)))
+        loaded = next(symbol for symbol in w.workspace_scene.items() if isinstance(symbol, OneLineSymbolItem))
+        self.assertEqual((loaded.visible_id(), loaded.display_name), ("CB-102", "CB-102"))
+        dialog.deleteLater()
+
+    def test_user_component_copies_and_additional_placements_have_matching_unique_ids(self):
+        w = self.window
+        first = make_user_equipment("breaker", "CB-101")
+        w.undo_stack.push(AddEquipmentCommand(w.workspace_scene, first))
+        second = make_user_equipment("breaker", "CB-101")
+        w.workspace_view._assign_placement_id(second)
+        w.undo_stack.push(AddEquipmentCommand(w.workspace_scene, second))
+        self.assertEqual((second.visible_id(), second.display_name), ("CB-101 (2)", "CB-101 (2)"))
+        first.setSelected(True)
+        self.assertTrue(w.workspace_view.copy_selected())
+        self.assertTrue(w.workspace_view.paste_components())
+        copied = w.workspace_scene.selectedItems()[0]
+        self.assertEqual((copied.visible_id(), copied.display_name), ("CB-101 (3)", "CB-101 (3)"))
+        custom = make_user_equipment("custom", "AUX-1")
+        self.assertEqual((custom.visible_id(), custom.display_name), ("AUX-1", "AUX-1"))
+
     def test_reference_incoming_lines_open_with_single_connected_terminal(self):
         from gft_opto.gui.custom_widget_tool import ComponentDialog
         dialog = ComponentDialog(self.window)

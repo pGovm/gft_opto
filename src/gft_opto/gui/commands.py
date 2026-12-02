@@ -41,11 +41,13 @@ class EditPropertyCommand(QUndoCommand):
         super().__init__(f"Edit {item.visible_id()} {key}")
         self.item, self.key, self.value, self.refresh = item, key, value, refresh
         self.old = item.display_id if key == "display_id" else getattr(item, "properties", {}).get(key)
+        self.old_display_name = item.display_name
 
-    def _apply(self, value):
+    def _apply(self, value, display_name=None):
         self.item.prepareGeometryChange()
         if self.key == "display_id":
             self.item.display_id = value
+            self.item.display_name = self.item.visible_id() if display_name is None else display_name
         else:
             if not hasattr(self.item, "properties"):
                 self.item.properties = {}
@@ -62,7 +64,7 @@ class EditPropertyCommand(QUndoCommand):
         self._apply(self.value)
 
     def undo(self):
-        self._apply(self.old)
+        self._apply(self.old, self.old_display_name)
 
 class PasteComponentsCommand(QUndoCommand):
     """Paste a connected group as a single reversible edit."""

@@ -85,7 +85,7 @@ SUBSTATION_GUI4_TR_TD_COLSPAN_3_NO_LOADS_RETURNED_TD_TR = "<tr><td colspan='3'>N
 SUBSTATION_GUI4_THE_PDF_FILE_WAS_NOT_CREATED_OR_IS_EMPTY = 'The PDF file was not created or is empty.'
 SUBSTATION_GUI4_COULD_NOT_CREATE_THE_PDF = 'Could not create the PDF:\n{0}'
 SUBSTATION_GUI4_CREATE_COMPONENT = 'Create Component'
-SUBSTATION_GUI4_PLEASE_ENTER_A_COMPONENT_NAME = 'Please enter a component name.'
+SUBSTATION_GUI4_PLEASE_ENTER_A_COMPONENT_NAME = 'Please enter a component ID.'
 SUBSTATION_GUI4_IMPORT_FAILED = 'Import failed: {0}'
 SUBSTATION_GUI4_IMPORT_FAILED_COULD_NOT_DECODE_RENDERED_PNG = 'Import failed: could not decode rendered PNG'
 SUBSTATION_GUI4_CURRENT_MUST_BE_A_FINITE_NUMBER_GREATER_THAN_OR = 'Current must be a finite number greater than or equal to zero'

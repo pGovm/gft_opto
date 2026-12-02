@@ -784,6 +784,7 @@ class WorkspaceView(QGraphicsView):
                 while not item.display_id and id_key(item.instance_id) in used_labels:
                     item.instance_id = next_instance_id(item.equip_type)
                 if item.display_id:
+                    name_is_id = item.display_name == item.display_id
                     match = re.fullmatch(r"(.+) \((\d+)\)", item.display_id)
                     base = match.group(1) if match else item.display_id
                     suffix = max(2, int(match.group(2)) + 1) if match else 2
@@ -792,6 +793,8 @@ class WorkspaceView(QGraphicsView):
                         suffix += 1
                         label = f"{base} ({suffix})"
                     item.display_id = label
+                    if name_is_id:
+                        item.display_name = label
                 used_labels.add(id_key(item.visible_id()))
                 item.setPos(item.pos() + offset)
         finally:
@@ -1082,6 +1085,7 @@ class WorkspaceView(QGraphicsView):
         # The ghost is not the placed symbol. Give its id back so drop
         # shows the same number the user saw while dragging.
         symbol = meta["factory"]()
+        self._assign_placement_id(symbol)
         release_instance_id(symbol.equip_type)
 
         symbol.setOpacity(0.55)
@@ -1151,6 +1155,7 @@ class WorkspaceView(QGraphicsView):
 
         self._clear_drop_preview()
         symbol = meta["factory"]()
+        self._assign_placement_id(symbol)
         # Keep the exact preview/grid position (avoid a second snap pass).
         was_snap = OneLineSymbolItem.snap_to_grid_enabled
         OneLineSymbolItem.snap_to_grid_enabled = False
@@ -1160,3 +1165,15 @@ class WorkspaceView(QGraphicsView):
         self._push(AddEquipmentCommand(self.scene(), symbol))
         self._set_status(f"Placed {symbol.visible_id()}")
         event.acceptProposedAction()
+
+    def _assign_placement_id(self, symbol):
+        """Keep a library component's name and ID equal, with unique placed IDs."""
+        if not symbol.display_id:
+            return
+        used_labels = {id_key(item.visible_id()) for item in self.scene().items()
+                       if isinstance(item, OneLineSymbolItem)}
+        base, suffix = symbol.display_id, 2
+        while id_key(symbol.visible_id()) in used_labels:
+            symbol.display_id = f"{base} ({suffix})"
+            suffix += 1
+        symbol.display_name = symbol.display_id

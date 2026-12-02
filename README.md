@@ -117,6 +117,11 @@ uv run gft-opto
 
 **Create Component fields**
 
+Enter a **Component ID** (for example, `CB-101`). It is also the component's
+name in the Equipment Library and its label on the drawing. Changing symbol
+type preserves the entered ID. Additional placements or pasted copies receive
+a suffix such as `CB-101 (2)` to keep the IDs unique.
+
 | Component | Fields |
 |---|---|
 | Circuit Breaker, Custom | Trip Coil 1, Trip Coil 2, Close Coil, Motor Inrush, Motor Run |

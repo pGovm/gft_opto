@@ -1251,9 +1251,10 @@ def make_user_equipment(
     """
     props = dict(properties or {})
     if symbol_key == "custom" or symbol_key not in BUILTIN_SYMBOLS:
-        return CustomComponentItem(name=name, properties=props)
-
-    item = BUILTIN_SYMBOLS[symbol_key]["factory"]()
+        item = CustomComponentItem(name=name, properties=props)
+    else:
+        item = BUILTIN_SYMBOLS[symbol_key]["factory"]()
+    item.display_id = name.strip()
     item.display_name = name
     item.properties = props
     return item
