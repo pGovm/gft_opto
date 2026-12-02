@@ -48,7 +48,7 @@ from gft_opto.gui.commands import EditPropertyCommand, ReplaceZonesCommand, Move
 from gft_opto.gui.routing import default_snap_port, position_for_snapped_port
 from gft_opto.logic.momentary_calc2 import MAX_DEVICE_CURRENT_A, netlist_from_scene
 from gft_opto.logic.protection_zones import connection_key, identify_zones
-from gft_opto.logic.protection_study import UNNAMED_KINDS, id_key, propose_zones, topology_records
+from gft_opto.logic.protection_study import UNNAMED_KINDS, cut_off_devices, id_key, propose_zones, topology_records
 from gft_opto.gui.zone_dialog import ZoneDialog
 from gft_opto.gui.theme import SCROLLBAR_STYLE, readable_palette, ui_font
 from gft_opto.gui.ribbon import RibbonBar, populate_ribbon
@@ -1372,11 +1372,60 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
         return selected[0]
 
     def _on_property_status_changed(self, text: str):
-        """Store the status chosen for the selected component."""
+        """Store the status chosen for the selected component.
+
+        If the new status cuts equipment off from zones it has loads in (for
+        example, opening a disconnect between a breaker and its line), ask
+        whether to remove those loads. One Undo restores both changes.
+        """
         symbol = self._selected_editable_symbol()
         if symbol is None or text in ("", "—"):
             return
+        if getattr(symbol, "properties", {}).get("status") == text:
+            return
+        before = self._cut_off_loads()
+        self.undo_stack.beginMacro(f"Set {symbol.visible_id()} to {text}")
         self._edit_property(symbol, "status", text)
+        added = {key: names for key, names in self._cut_off_loads().items() if key not in before}
+        if added and self._ask_remove_cut_off_loads(symbol.visible_id(), text, added):
+            zones = copy.deepcopy(self.protection_zones)
+            for zone in zones:
+                cut = {device for zone_id, device in added if zone_id == zone["id"]}
+                zone["actions"] = [action for action in zone["actions"]
+                                   if action["component"] not in cut or action.get("outside_zone") is True]
+            self.undo_stack.push(ReplaceZonesCommand(
+                {"zones": self.protection_zones}, {"zones": zones}, self._apply_study_settings))
+        self.undo_stack.endMacro()
+
+    def _cut_off_loads(self):
+        """{(zone ID, device ID): (zone name, device ID shown)} for equipment
+        that has loads in a zone the drawing no longer connects it to."""
+        if not self.protection_zones:
+            return {}
+        try:
+            netlist = self._protection_netlist()
+            found = cut_off_devices(netlist, self.protection_zones)
+        except (ValueError, TypeError):
+            return {}  # Problems with the zones are reported by the evaluation.
+        labels = {component["id"]: component.get("label") or component["id"]
+                  for component in netlist["components"]}
+        names = {zone["id"]: zone["name"] for zone in self.protection_zones}
+        return {(zone_id, device): (names[zone_id], labels.get(device, device))
+                for zone_id, devices in found.items() for device in devices}
+
+    def _ask_remove_cut_off_loads(self, switch, status, cut_off):
+        """True to remove the loads, False to keep them for review."""
+        listed = "\n".join(f"• {device} from {zone}" for zone, device in sorted(cut_off.values()))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(messages.CUT_OFF_PROMPT_TITLE)
+        box.setText(messages.CUT_OFF_PROMPT_TEXT.format(switch, status, listed))
+        box.setInformativeText(messages.CUT_OFF_PROMPT_DETAIL)
+        remove = box.addButton(messages.CUT_OFF_PROMPT_REMOVE, QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(messages.CUT_OFF_PROMPT_KEEP, QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(remove)
+        box.exec()
+        return box.clickedButton() is remove
 
     def _current_property_rows(self):
         """(property key, label, field) for each current row of the panel."""
@@ -1454,8 +1503,11 @@ class SubstationGuiMockup(ProjectFilesMixin, EvaluationViewMixin, PdfExportMixin
             (self.prop_motor_run, properties.get("motor_run_a", 0)),
         )
         self.prop_status.blockSignals(True)
-        index = self.prop_status.findText(status)
-        self.prop_status.setCurrentIndex(index if index >= 0 else 0)
+        # Saved layouts also use "Normally open"; match regardless of capitals and spacing.
+        wanted = " ".join(str(status).split()).casefold()
+        index = next((i for i in range(self.prop_status.count())
+                      if self.prop_status.itemText(i).casefold() == wanted), 0)
+        self.prop_status.setCurrentIndex(index)
         self.prop_status.blockSignals(False)
         for field, value in fields:
             field.blockSignals(True)

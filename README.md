@@ -214,6 +214,14 @@ zones**, then Save.
   drafts; hover over the summary to see why.
 - Editing a zone clears its verification. Changing wiring, equipment or switch
   status also requires reconfirmation.
+- If a status change cuts equipment off from a zone it has loads in (for
+  example, opening the disconnect between a line and its breaker), the tool asks
+  whether to remove those loads. One Undo restores both the status and the loads.
+- Loads you keep are flagged in the results and in Configure Zones until you
+  click **Remove These Loads**, or **Keep Them** if the equipment still operates
+  for that zone (for example, breaker failure or transfer trip). Equipment
+  counts as connected when it is inside the zone or just past one of its
+  boundary CTs, with no open switch in between.
 - Older layouts approved before the switch-aware detector must be reconfirmed.
   Compatible legacy settings are carried over; unsupported legacy multipliers
   are flagged for review.

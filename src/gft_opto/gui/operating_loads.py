@@ -37,4 +37,6 @@ class OperatingLoadRow:
                 action.pop("supply", None)
         if action["operation"] != "legacy":
             action.pop("units", None)
+        if action["component"] != self.saved_action.get("component"):
+            action.pop("outside_zone", None)  # Kept for the previous equipment only.
         return action

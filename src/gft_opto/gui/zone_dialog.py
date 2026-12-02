@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from gft_opto.logic.protection_study import (
-    LOADS, STAGES, kind, propose_zones, validate_zones, topology_signature,
+    LOADS, STAGES, cut_off_devices, kind, propose_zones, validate_zones, topology_signature,
     configuration_signature, analyze_topology, evaluate_zones, is_transfer_bus,
 )
 from gft_opto.logic.breaker_settings import breaker_settings, resolve_breaker_action, SUPPLY_KEYS
@@ -186,6 +186,28 @@ class ZoneDialog(QDialog):
                 self.cts.addItem(entry)
         settings_layout.addWidget(self.cts)
         loads_layout.addWidget(QLabel(messages.ZONE_DIALOG_OPERATING_LOADS_USE_A_SEPARATE_STAGE_FOR_RECLOSE_MOTOR))
+        # Shown when equipment with loads in this zone is no longer connected to
+        # it, for example after a switch was opened. The user decides.
+        self._cut_off = {}
+        self.cut_off_box = QFrame()
+        self.cut_off_box.setStyleSheet("QFrame { background: #fff3cd; border-radius: 6px; }")
+        cut_off_layout = QVBoxLayout(self.cut_off_box)
+        self.cut_off_note = QLabel()
+        self.cut_off_note.setWordWrap(True)
+        self.cut_off_note.setStyleSheet("color: #5c3c00; background: transparent;")
+        cut_off_layout.addWidget(self.cut_off_note)
+        cut_off_buttons = QHBoxLayout()
+        self.remove_cut_off_button = QPushButton(messages.ZONE_DIALOG_REMOVE_CUT_OFF_LOADS)
+        self.remove_cut_off_button.clicked.connect(self._remove_cut_off_loads)
+        self.keep_cut_off_button = QPushButton(messages.ZONE_DIALOG_KEEP_CUT_OFF_LOADS)
+        self.keep_cut_off_button.setToolTip(messages.ZONE_DIALOG_KEEP_CUT_OFF_LOADS_TIP)
+        self.keep_cut_off_button.clicked.connect(self._keep_cut_off_loads)
+        cut_off_buttons.addWidget(self.remove_cut_off_button)
+        cut_off_buttons.addWidget(self.keep_cut_off_button)
+        cut_off_buttons.addStretch(1)
+        cut_off_layout.addLayout(cut_off_buttons)
+        self.cut_off_box.hide()
+        loads_layout.addWidget(self.cut_off_box)
         self.load_rows = []
         self._load_selection_anchor = None
         self._load_cell_anchor = None
@@ -513,6 +535,40 @@ class ZoneDialog(QDialog):
         self.confirmed.setChecked(zone["confirmed"])
         self.loading = False
         self._sync_verify_all()
+        self._refresh_cut_off()
+
+    def _refresh_cut_off(self):
+        """Show the active zone's loads on equipment the zone no longer reaches."""
+        self._cut_off = {}
+        if 0 <= self.active < len(self.zones):
+            zone = self.zones[self.active]
+            try:
+                self._cut_off = cut_off_devices(self.netlist, [zone]).get(zone["id"], {})
+            except (ValueError, TypeError):
+                pass  # Reported when the zone is saved or verified.
+        self.cut_off_note.setText("\n".join(self._cut_off.values()))
+        self.cut_off_box.setVisible(bool(self._cut_off))
+
+    def _reload_active_zone(self):
+        index, self.active = self.active, -1  # Do not capture the old rows again.
+        self.select_zone(index)
+
+    def _remove_cut_off_loads(self):
+        self.capture()
+        zone = self.zones[self.active]
+        zone["actions"] = [action for action in zone["actions"]
+                           if action["component"] not in self._cut_off or action.get("outside_zone") is True]
+        zone["confirmed"] = False
+        self._reload_active_zone()
+
+    def _keep_cut_off_loads(self):
+        self.capture()
+        zone = self.zones[self.active]
+        for action in zone["actions"]:
+            if action["component"] in self._cut_off:
+                action["outside_zone"] = True
+        zone["confirmed"] = False
+        self._reload_active_zone()
 
     def add_action(self, action=None):
         if self.active < 0:

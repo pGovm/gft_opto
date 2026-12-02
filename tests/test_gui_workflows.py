@@ -705,7 +705,9 @@ class GuiWorkflows(unittest.TestCase):
         self.assertEqual(w.last_result["peak_current_A"], 36)
         restored = next(i for i in w.workspace_scene.items() if isinstance(i, CircuitBreakerItem))
         restored.setSelected(True)
-        w.prop_status.setCurrentText("Open")
+        with patch.object(w, "_ask_remove_cut_off_loads", return_value=False) as ask:
+            w.prop_status.setCurrentText("Open")
+        ask.assert_called_once()  # The open breaker has loads in the zone.
         self.assertFalse(w._zone_overlays)
         self.assertIsNone(w.last_result)
         dialog = ZoneDialog(w._protection_netlist(), w.protection_zones, w)

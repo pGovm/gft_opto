@@ -236,3 +236,35 @@ DC_SUPPLIES_IN_USE = (
     "{0} is still used by {1}. Choose another supply for these loads before removing it."
 )
 DC_SUPPLIES_LAST = "The layout needs at least one DC supply."
+PROTECTION_STUDY_ASSIGNED_DEVICE_CUT_OFF_BY = (
+    "{0} is assigned to this zone but is cut off from it by {1}. In Configure Zones, "
+    "remove its loads, or keep them if {0} still operates for this zone "
+    "(for example breaker failure or transfer trip)."
+)
+PROTECTION_STUDY_ASSIGNED_DEVICE_NOT_CONNECTED = (
+    "{0} is assigned to this zone but is not connected to it. In Configure Zones, "
+    "remove its loads, or keep them if {0} still operates for this zone "
+    "(for example breaker failure or transfer trip)."
+)
+PROTECTION_STUDY_ASSIGNED_DEVICE_IS_OPEN = (
+    "{0} is assigned to this zone but is set to {1}. In Configure Zones, remove its "
+    "loads, or keep them if {0} still operates for this zone."
+)
+PROTECTION_STUDY_OUTSIDE_ZONE_MUST_BE_TRUE_OR_FALSE = "{0}: outside_zone must be true or false."
+ZONE_DIALOG_REMOVE_CUT_OFF_LOADS = "Remove These Loads"
+ZONE_DIALOG_KEEP_CUT_OFF_LOADS = "Keep Them"
+ZONE_DIALOG_KEEP_CUT_OFF_LOADS_TIP = (
+    "Keep these loads in this zone because the equipment still operates for it, "
+    "for example for breaker failure or transfer trip."
+)
+CUT_OFF_PROMPT_TITLE = "Equipment Cut Off From Zones"
+CUT_OFF_PROMPT_TEXT = (
+    "Setting {0} to {1} cuts equipment off from zones it has loads in:\n\n{2}\n\n"
+    "Remove those loads from the zones?"
+)
+CUT_OFF_PROMPT_DETAIL = (
+    "Keep them if the equipment still operates for these zones, for example for "
+    "breaker failure or transfer trip. The zones then need review in Configure Zones."
+)
+CUT_OFF_PROMPT_REMOVE = "Remove Loads"
+CUT_OFF_PROMPT_KEEP = "Keep for Review"

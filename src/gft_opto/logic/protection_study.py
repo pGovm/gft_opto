@@ -343,6 +343,8 @@ def validate_zones(zones: list[dict]) -> None:
                 amps = custom.get("amps")
                 if isinstance(amps, bool) or not isinstance(amps, (int, float)) or not math.isfinite(amps) or amps < 0:
                     raise ValueError("Other load current must be a finite, nonnegative number.")
+            if not isinstance(action.get("outside_zone", False), bool):
+                raise ValueError(messages.PROTECTION_STUDY_OUTSIDE_ZONE_MUST_BE_TRUE_OR_FALSE.format(ident))
             if not isinstance(action.get("load"), str) or action["load"] not in LOADS:
                 raise ValueError(messages.PROTECTION_STUDY_UNKNOWN_LOAD_PROPERTY.format(ident))
             # Draft rows may be blank, but cannot produce a complete result.
@@ -520,6 +522,93 @@ def _resolve_region(netlist: dict, zone: dict,
             "Review whether they share one protection zone or need separate fault events."
         )
     return region, warnings
+
+
+# Kinds the search for equipment at a zone's edge stops at (it includes them but
+# does not go past them), and kinds a path back to the zone may not pass through.
+_EDGE_STOPS = {"ct", "bus", "xfmr_2w", "xfmr_3w", "incoming_line", "breaker"}
+_PATH_STOPS = {"bus", "xfmr_2w", "xfmr_3w", "incoming_line"}
+
+
+def _neighbours(item):
+    for wire in item.connections():
+        yield wire.to_item if wire.from_item is item else wire.from_item
+
+
+def _separating_switches(graph: _Graph, start, members: set[str]) -> list[str]:
+    """Open switches on the shortest path from ``start`` back to the zone."""
+    parents = {start.instance_id: None}
+    queue = deque([start])
+    while queue:
+        item = queue.popleft()
+        if item.instance_id in members:
+            path = []
+            while item is not None:
+                path.append(item)
+                item = parents[item.instance_id]
+            return [_label(i) for i in reversed(path) if is_open_switch(i)]
+        if item is not start and kind(item.record) in _PATH_STOPS:
+            continue
+        for other in _neighbours(item):
+            if other.instance_id not in parents:
+                parents[other.instance_id] = item
+                queue.append(other)
+    return []
+
+
+def _cut_off_devices(graph: _Graph, region: Zone, zone: dict) -> dict[str, str]:
+    """Assigned devices that the zone, as drawn and switched, no longer reaches.
+
+    A device belongs with its zone when it is inside the zone or just beyond
+    one of the zone's boundary CTs (often the CTs sit on the zone side of the
+    breakers), with no open switch in between. Loads kept on purpose, such as
+    breaker-failure or transfer trips, carry ``outside_zone`` and are not
+    reported. Returns a review message for each device.
+    """
+    members = {i.instance_id for i in region.all_items}
+    touched = [i.instance_id for i in region.boundary_items if i.instance_id in graph.items]
+    edge, stack = set(), [n for ct in touched for n in _neighbours(graph.items[ct])]
+    while stack:
+        item = stack.pop()
+        if item.instance_id in edge or item.instance_id in members:
+            continue
+        edge.add(item.instance_id)
+        if kind(item.record) not in _EDGE_STOPS and not is_open_switch(item):
+            stack.extend(_neighbours(item))
+    result = {}
+    for action in zone["actions"]:
+        ident = action["component"]
+        if ident in result or ident not in graph.items or action.get("outside_zone") is True:
+            continue
+        item = graph.items[ident]
+        if is_open_switch(item):
+            result[ident] = messages.PROTECTION_STUDY_ASSIGNED_DEVICE_IS_OPEN.format(
+                _label(item), item.record.get("properties", {}).get("status"))
+        elif ident not in members and ident not in edge:
+            switches = _separating_switches(graph, item, members)
+            if switches:
+                result[ident] = messages.PROTECTION_STUDY_ASSIGNED_DEVICE_CUT_OFF_BY.format(
+                    _label(item), ("open switch " if len(switches) == 1 else "open switches ")
+                    + ", ".join(switches))
+            else:
+                result[ident] = messages.PROTECTION_STUDY_ASSIGNED_DEVICE_NOT_CONNECTED.format(_label(item))
+    return result
+
+
+def cut_off_devices(netlist: dict, zones: list[dict]) -> dict[str, dict[str, str]]:
+    """For each zone ID, its assigned devices that the drawing no longer reaches.
+
+    Zones that cannot be resolved are left out; evaluate_zones reports them.
+    """
+    validate_zones(zones)
+    cache = _StudyCache(netlist)
+    result = {}
+    for zone in zones:
+        region, _warnings = _resolve_region(netlist, zone, cache)
+        devices = _cut_off_devices(cache.graph, region, zone) if region is not None else {}
+        if devices:
+            result[zone["id"]] = devices
+    return result
 
 
 def zone_members(netlist: dict, zone: dict) -> tuple[list[str], list[str]]:
@@ -888,6 +977,8 @@ def evaluate_zones(netlist: dict, zones: list[dict]) -> dict:
                     conflicts[ident].append(message)
     for zone in zones:
         region, warnings = _resolve_region(netlist, zone, cache)
+        if region is not None:
+            warnings.extend(_cut_off_devices(cache.graph, region, zone).values())
         if not zone["confirmed"]:
             warnings.append(messages.PROTECTION_STUDY_CONFIRM_THIS_ZONE_S_CT_BOUNDARIES_OPERATING_LOADS_STAGES)
         elif zone.get("topology_signature") != current_signature:
