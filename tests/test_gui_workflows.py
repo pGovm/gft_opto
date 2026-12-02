@@ -93,7 +93,7 @@ class GuiWorkflows(unittest.TestCase):
     def test_all_panel_corners_resize_and_only_paint_on_hover(self):
         from PySide6.QtCore import QEvent
         w = self.window
-        w.resize(1500, 900)
+        w.resize(1000, 900)
         w.show()
         self.assertTrue(QTest.qWaitForWindowExposed(w))
         self.app.processEvents()
@@ -101,7 +101,9 @@ class GuiWorkflows(unittest.TestCase):
             self.assertEqual(set(panel.grips), {"top_left", "top_right", "bottom_left", "bottom_right"})
             for corner, grip in panel.grips.items():
                 with self.subTest(panel=panel.minimized_bar.text(), corner=corner):
-                    w.main_splitter.setSizes([290, 726, 436])
+                    # Keep every column above its minimum even on a 1000 px
+                    # Windows runner. A panel already at its minimum cannot shrink.
+                    w.main_splitter.setSizes([200, 350, 400])
                     w.right_splitter.setSizes([295, 394])
                     panel.left_inset = panel.right_inset = panel.top_inset = 0
                     panel.content_height = None
@@ -125,6 +127,27 @@ class GuiWorkflows(unittest.TestCase):
                     self.assertLess(panel.content.width(), size.width())
                     self.assertLess(panel.content.height(), size.height())
                     self.assertTrue(panel.rect().contains(panel.content.geometry()))
+
+    def test_right_panel_corner_drag_respects_minimum_width(self):
+        w = self.window
+        w.resize(1000, 900)
+        w.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+        self.app.processEvents()
+        w.main_splitter.setSizes([300, 600, 0])
+        right = w.main_splitter.widget(2)
+        minimum_width = right.width()
+        self.assertEqual(minimum_width, right.minimumWidth())
+        for panel in (w.properties_panel, w.analysis_panel):
+            grip = panel.grips["top_left"]
+            point = grip.rect().center()
+            target = grip.mapToGlobal(point) + QPoint(40, 0)
+            QTest.mousePress(grip, Qt.MouseButton.LeftButton, pos=point)
+            QTest.mouseMove(grip, grip.mapFromGlobal(target), delay=20)
+            QTest.mouseRelease(grip, Qt.MouseButton.LeftButton, pos=grip.mapFromGlobal(target))
+            self.app.processEvents()
+            self.assertEqual(right.width(), minimum_width)
+            self.assertTrue(panel.rect().contains(panel.content.geometry()))
 
     def test_panel_handle_click_minimizes_and_restores_without_editing_the_study(self):
         w = self.window
